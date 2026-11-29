@@ -1,58 +1,46 @@
 ---
-title: "Why DaloyJS Is My Pick for a TypeScript Backend in 2027"
-description: Planning a TypeScript REST API for 2027? Here’s why I’d choose DaloyJS for a service shared by web, mobile, and partner teams, and how I’d test that choice.
+title: "Why DaloyJS Is My Pick for a Secure TypeScript Backend in 2027"
+description: Data theft gives extortionists leverage. Here’s why I’d choose DaloyJS to protect enterprise API routes, enforce least privilege, and catch missing authentication.
 date: 2026-11-29
-readingTime: 3 min read
+readingTime: 4 min read
 author: Devlin Duldulao
 authorRole: software engineer & published book author
 badges:
+  - Security
   - TypeScript
-  - API design
 keywords:
-  - TypeScript backend framework 2027
-  - DaloyJS
-  - REST API framework
-  - OpenAPI breaking changes
+  - secure TypeScript backend 2027
+  - enterprise API security
+  - secure by default REST framework
+  - DaloyJS route authentication
 ---
 
-If I were starting a TypeScript REST API in January 2027 for a web app, a mobile app, and a partner integration, I’d choose DaloyJS. The feature that wins me over is a small command called `daloy diff`. It answers a question I care about more than how quickly I can write my first route. Can I change that route six months later while someone is still running the old mobile app?
+If I were choosing a TypeScript backend for an enterprise API in 2027, I’d pick DaloyJS. The route I have in mind is `GET /customers/export`. An agent can write it in minutes. One missed permission check can give a caller names, addresses, and account histories for customers they should never see. Once those records leave the service, rolling back the deploy does very little for the people in that file.
 
-## The customer who missed the migration meeting
+## Stolen records are enough to make a demand
 
-Imagine a parcel service with a tracking endpoint. The warehouse starts reusing tracking numbers across regions, so the backend team adds a required `region` query parameter. The web team updates its caller in the same pull request. The demo works. Meanwhile, a driver opens last month’s mobile app and tries to find the next parcel. That phone had excellent attendance at exactly zero of our planning meetings.
+On November 25, 2026, FIFA confirmed to *The Record* that intruders had accessed a limited set of personal and business information. The group claiming responsibility also claimed it had tried to extort FIFA. Those details have different sources. FIFA confirmed the unauthorized access. The account of the demand came from the group. [FIFA’s statement and reporting by The Record](https://therecord.media/fifa-data-breach-limited)
 
-In DaloyJS, the request schema lives alongside the handler. It tells the server which inputs to accept and becomes part of the generated OpenAPI document. Save the document you shipped, generate the one you propose to ship, and the CLI can flag that a formerly optional query parameter is now required. Both versions of the server can typecheck. Comparing what they promise over HTTP catches a different class of mistake. [API lifecycle guide](/docs/api-lifecycle)
+Google Threat Intelligence Group documented a separate series of incidents in January. Attackers impersonated IT staff, gained access to corporate SaaS environments, and stole data. Extortion demands followed. A company can have its services running and its backups intact while someone else holds a copy of its records. [Google’s investigation into SaaS data theft and extortion](https://cloud.google.com/blog/topics/threat-intelligence/expansion-shinyhunters-saas-data-theft)
 
-Now the team has a decision to make while the old client still works. It could keep the original lookup for existing tracking numbers and issue globally unique IDs for new parcels. Or it could introduce a versioned endpoint and agree on a retirement date with its consumers. The framework earns its place by putting that decision in the pull request.
+Verizon’s 2026 Data Breach Investigations Report found ransomware involved in **48% of breaches in its dataset**, up from 44% in the previous report. That figure measures ransomware involvement. The SaaS cases illustrate a separate reason to care about read access alone. For the API team, the question is how much customer data one compromised identity can retrieve. [Verizon’s 2026 Data Breach Investigations Report](https://www.verizon.com/business/resources/Tdca/reports/2026-dbir-data-breach-investigations-report.pdf)
 
-## Three teams can use the same contract
+## The export route has to earn its place
 
-On the web side, I’d run the starter’s `pnpm gen` script and use the generated TypeScript fetch SDK. That gives the developer building the tracking screen the operation’s input and response types. The partner team can take the same OpenAPI document and use tooling for its own language. Nobody needs access to our server repository to find out what the endpoint accepts. [Typed client guide](/docs/typed-client) · [OpenAPI specification](https://spec.openapis.org/oas/v3.1.1.html)
+Here’s how I’d build that service in DaloyJS. First, I’d enable `requireAuth: true` on the app. It’s an explicit choice, enforced in every environment. Add an export route with no authentication hook in scope and registration throws. A reviewer can see each deliberate public exception as `public: true`. That’s a rule the next hundred generated routes have to satisfy, even if nobody repeats it in a prompt. [Authentication at route registration](/docs/security/boot-guards#10-require-auth)
 
-I’d also keep a request from the old mobile client as a test. The contract comparison can spot a required parameter. Only a test with known parcel data can tell me that the old lookup still returns the right parcel. DaloyJS lets that test send a request directly to the application with `app.request()`, so it can run on every pull request without opening a port. [Testing guide](/docs/testing)
+Next, I’d register `jwk()` to verify tokens against our identity provider’s signing keys, pin the signing algorithm, and require our issuer and API audience. On the export route I’d install `requireScopes(["customers:export"], { phase: "preBody" })`. An anonymous request gets 401. A support agent with a valid token and ordinary customer-read access gets 403. Bulk export is a separate permission because it changes the consequence of losing one account. [Token verification and scope enforcement](/docs/auth)
 
-## A production check I want on the first day
+Finally, I’d bind the export query to the tenant from the verified identity. My release test would seed customers for two tenants, authenticate an export operator from the first, and inspect every row returned. A 200 response with even one row from the second tenant fails the test. DaloyJS handles the token and scope checks I configure. The tenant boundary lives in my query, where I can test it with real records from both sides.
 
-A driver can read parcel locations. A dispatcher can change them. Suppose someone declares authentication on the update route, gets the little lock in the API reference, and forgets to attach the hook that checks credentials. In production mode, DaloyJS refuses to start when it finds a declared authentication requirement with no auth hook in scope. I like a framework willing to interrupt my deploy over that.
+## A green build can still have a broken lock
 
-The application still owns the permission decision. I’d write a test that signs in as a driver, attempts a dispatcher update, and verifies the parcel stays put. That gives the team two distinct checks, one for how the route is wired and one for who may use it. [Authentication guide](/docs/auth)
+I particularly like what DaloyJS does when the configuration *looks* secure. In production, a route that declares an authentication requirement but has no authentication hook in scope fails the startup check. There’s a second check at request time. If a protected route’s authentication hook was present but didn’t run, DaloyJS returns 500 in production before the handler or a cached response can serve customer data. That 500 tells operations the server is misconfigured. A 200 with a spreadsheet attached would be a much more expensive way to discover it. [Production authentication guards](/docs/security/boot-guards)
 
-## Try the decision on one endpoint
+Other protections come with a plain app. DaloyJS limits request bodies and request duration, applies security headers, and redacts internal details from production server errors. The core package has zero runtime dependencies. The generated Node starter adds rate limiting. On an export endpoint I’d still set limits appropriate to the size and frequency of exports, and record who exported which tenant’s data. Those decisions depend on what this service holds. [Security defaults](/docs/security) · [Project starter](/docs/scaffolder)
 
-Here’s the trial I’d run before adopting DaloyJS. In a fresh Node starter, save a copy of its API contract:
+## My adoption test for 2027
 
-```bash
-pnpm gen:openapi
-cp generated/openapi.json generated/openapi.baseline.json
-```
+Hand a coding agent a ticket for the export route. Give it four acceptance tests. No token gets 401. A read-only employee gets 403. An export operator receives only their tenant’s rows. Removing the authentication hook causes the application check to fail. Run those tests in CI with the production configuration.
 
-In `src/build-app.ts`, change the sample route path from `/books/:id` to `/catalog/:id`. Then run:
-
-```bash
-pnpm gen:openapi
-pnpm exec daloy diff generated/openapi.baseline.json generated/openapi.json
-```
-
-Look for the removal of the old operation and an exit code of 1. That’s a concrete reason to put the command in CI. You can have a working new endpoint and still owe somebody a working old one. [Create the starter](/docs/scaffolder)
-
-For a single Next.js app whose backend serves only its own screens, I’d start with its Route Handlers. A separate service earns its keep when clients have different owners or release schedules. If that describes the backend you’re planning for 2027, DaloyJS is my recommendation. The driver with the old phone is the person I’d pick it for.
+That’s why I recommend DaloyJS for this job. By the time a reviewer opens the pull request, the framework has already challenged a missing guard, and the team has evidence about exactly whose data a working credential can reach.

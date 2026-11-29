@@ -1,61 +1,54 @@
 ---
 title: "What is DaloyJS?"
-description: Follow one bookstore request through DaloyJS to see how a TypeScript route becomes a validated HTTP endpoint, an OpenAPI reference, and a typed client.
+description: Meet the TypeScript REST framework that limits incoming requests, keeps production errors private, and can refuse a new route the moment its author forgets authentication.
 date: 2026-11-29
 readingTime: 3 min read
 author: Devlin Duldulao
 authorRole: software engineer & published book author
 badges:
   - Getting started
+  - Security
 keywords:
   - What is DaloyJS
-  - TypeScript REST API
-  - contract-first API
-  - OpenAPI
+  - secure by default TypeScript backend
+  - protected REST routes
+  - requireAuth
 ---
 
-DaloyJS is a TypeScript framework for building REST APIs. You describe what an endpoint accepts and what it can return. DaloyJS uses that description, called a **route contract**, to validate requests, type your handler, and generate an OpenAPI document that other developers can use.
+DaloyJS is a secure-by-default TypeScript framework for building REST APIs. Say I ask a coding agent to add a bookstore endpoint that returns a customer’s order history. It can write the handler, fetch the orders, and give me a passing test in one sitting. My first review question is simple. **What happens if a stranger asks for those orders?**
 
-When I work on both sides of an API, I have a simple question. If I rename a field on the server, where will I find out that I broke the screen? Preferably somewhere other than a customer support ticket. The bookstore in the DaloyJS starter is a small enough example to follow that change all the way through.
+There are two parts to the answer. DaloyJS puts limits on incoming requests as soon as I create an app. For customer data, I also turn on its application-wide authentication policy. That choice changes what happens the next time someone adds a route and forgets who should be allowed to call it.
 
-## Ask the bookstore for a book
+## What you get from a plain app
 
-With Node.js 24 and pnpm 11 installed, start the Node template locally:
+A new DaloyJS app has a 1 MiB request body limit and a 30-second request timeout. If a caller sends an oversized JSON body to an endpoint that reads JSON, the framework can return 413 before the handler processes it. Its parser also rejects object keys that could be used for prototype pollution. Those checks are already there when the first handler lands. [Security guide](/docs/security)
 
-```bash
-pnpm create daloy@latest bookstore --template node-basic --package-manager pnpm --install --yes
-cd bookstore
-pnpm dev
-```
+The defaults cover what leaves the server, too. Security headers are applied automatically. If a database call throws an unexpected error in production, the client gets a problem response with the internal detail redacted. The customer needs to know the request failed. The name of my database host is my problem.
 
-In another terminal, ask for the first book:
+## Make a forgotten authentication check fail immediately
 
-```bash
-curl -s http://localhost:3000/books/1
-```
+In a bookstore, publishing the catalog is intentional. Publishing order histories would be a breach. For an API like that, I set the opt-in `requireAuth: true` policy when constructing the app. Every new route then needs an authentication hook in scope or an explicit `public: true` declaration. DaloyJS enforces that rule during registration, even on a developer’s laptop. [Route registration guard](/docs/security/boot-guards#10-require-auth)
 
-The starter returns `{"id":"1","title":"Noli Me Tangere"}`. Open `http://localhost:3000/docs` and try the same operation with the ID `999`. You'll get a 404. That's a perfectly good ID as far as the contract is concerned. The handler looks in its map of books and finds an empty shelf.
-
-That distinction matters when you write your own endpoint. The schema can tell you that a caller supplied a string. Only your application knows which books are in stock.
-
-## Rename a field and see who notices
-
-Open `src/build-app.ts`. The response schema for a successful book lookup fits on one line:
+Try this small test in a Node starter with `@daloyjs/core` installed. The assertion passes when DaloyJS refuses the route:
 
 ```ts
-const Book = z.object({ id: z.string(), title: z.string() }).strict();
+import assert from "node:assert/strict";
+import { App } from "@daloyjs/core";
+
+const app = new App({ requireAuth: true });
+
+assert.throws(
+  () => app.get("/orders", {
+    responses: { 200: { description: "Customer orders" } },
+  }, () => ({ status: 200 as const, body: [] })),
+  /refused route GET \/orders/,
+);
 ```
 
-The route declares `Book` as its 200 response body. The starter also uses `z.infer<typeof Book>` as the value type for its map. Try renaming **only** `title` to `name` in the schema, then run `pnpm typecheck`. TypeScript points you to the seed records that still say `title`. Update those records and the handler can return the new shape. Refresh the local API reference and you'll see `name` in the response schema.
+For the real orders route, I’d register `jwk()` to verify access tokens from my identity provider, including their issuer and the audience for this API. Then I’d have the database query select orders belonging to the verified customer. A valid login tells me who is asking. The customer ID in that query determines whose orders leave the building. [Authentication guide](/docs/auth)
 
-A frontend in another repository has its own release cycle. From the starter, run `pnpm gen` to export the OpenAPI document and generate a TypeScript fetch SDK in `generated/client`. Once the frontend adopts those regenerated types, its next typecheck can flag a component that still reads `book.title`. An already deployed client keeps reading the old field, so a public API still needs a migration plan. That's a conversation I'd like to have while the change is in review. [Typed client guide](/docs/typed-client)
+## Put two customers in the test
 
-## What happens around the handler?
+Give Alice one order and Ben another. Call the endpoint without credentials and expect a 401. Then call it with Alice’s token and check the **entire** result contains only Alice’s order. A test that merely finds Alice’s order in the response also passes if the handler accidentally returns Ben’s. That’s a remarkably cheerful green check for a privacy bug. [Testing guide](/docs/testing)
 
-Even a plain DaloyJS app applies request body limits and request timeouts. The bookstore starter makes additional choices you can see in `buildApp()`. It installs middleware for request IDs, security headers, and rate limiting. It also uses `docs: "auto"`, which exposes the interactive reference during local development and leaves it unmounted in production. When I review a new service, that factory is where I look to see which protections the team actually configured. [Security guide](/docs/security)
-
-The app factory also gives you a way to test the bookstore without starting a server. A test can call `app.request("/books/1")` and inspect the response. The Node entry point handles listening on a port. On Cloudflare Workers, the adapter hands the app a web-standard request instead. You can reuse the book contract and handler across those environments. Where you store the books is a separate decision. The starter's in-memory map lasts only as long as the process or worker instance that owns it. [Runtime adapters](/docs/adapters)
-
-## Where I'd start
-
-I reach for DaloyJS when another piece of software depends on the exact shape of my HTTP responses. To get a feel for it, take one field your UI displays and follow it from the route schema to the JSON response to the generated client. Once you've seen where a rename shows up, “contract-first” has a much more practical meaning. [Build your first API](/docs/getting-started)
+The Node starter gives you a public catalog to experiment with, request IDs, and rate limiting. Its route definitions also generate OpenAPI documentation, and the same framework runs on Node, Bun, Deno, and Cloudflare Workers. What makes me reach for DaloyJS is that I can put an access rule in the app today and have it enforced on a route an agent writes tomorrow. [Build your first API](/docs/getting-started)
