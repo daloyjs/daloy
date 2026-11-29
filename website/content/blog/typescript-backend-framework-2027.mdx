@@ -1,0 +1,58 @@
+---
+title: "Why DaloyJS Is My Pick for a TypeScript Backend in 2027"
+description: Planning a TypeScript REST API for 2027? Here’s why I’d choose DaloyJS for a service shared by web, mobile, and partner teams, and how I’d test that choice.
+date: 2026-11-29
+readingTime: 3 min read
+author: Devlin Duldulao
+authorRole: software engineer & published book author
+badges:
+  - TypeScript
+  - API design
+keywords:
+  - TypeScript backend framework 2027
+  - DaloyJS
+  - REST API framework
+  - OpenAPI breaking changes
+---
+
+If I were starting a TypeScript REST API in January 2027 for a web app, a mobile app, and a partner integration, I’d choose DaloyJS. The feature that wins me over is a small command called `daloy diff`. It answers a question I care about more than how quickly I can write my first route. Can I change that route six months later while someone is still running the old mobile app?
+
+## The customer who missed the migration meeting
+
+Imagine a parcel service with a tracking endpoint. The warehouse starts reusing tracking numbers across regions, so the backend team adds a required `region` query parameter. The web team updates its caller in the same pull request. The demo works. Meanwhile, a driver opens last month’s mobile app and tries to find the next parcel. That phone had excellent attendance at exactly zero of our planning meetings.
+
+In DaloyJS, the request schema lives alongside the handler. It tells the server which inputs to accept and becomes part of the generated OpenAPI document. Save the document you shipped, generate the one you propose to ship, and the CLI can flag that a formerly optional query parameter is now required. Both versions of the server can typecheck. Comparing what they promise over HTTP catches a different class of mistake. [API lifecycle guide](/docs/api-lifecycle)
+
+Now the team has a decision to make while the old client still works. It could keep the original lookup for existing tracking numbers and issue globally unique IDs for new parcels. Or it could introduce a versioned endpoint and agree on a retirement date with its consumers. The framework earns its place by putting that decision in the pull request.
+
+## Three teams can use the same contract
+
+On the web side, I’d run the starter’s `pnpm gen` script and use the generated TypeScript fetch SDK. That gives the developer building the tracking screen the operation’s input and response types. The partner team can take the same OpenAPI document and use tooling for its own language. Nobody needs access to our server repository to find out what the endpoint accepts. [Typed client guide](/docs/typed-client) · [OpenAPI specification](https://spec.openapis.org/oas/v3.1.1.html)
+
+I’d also keep a request from the old mobile client as a test. The contract comparison can spot a required parameter. Only a test with known parcel data can tell me that the old lookup still returns the right parcel. DaloyJS lets that test send a request directly to the application with `app.request()`, so it can run on every pull request without opening a port. [Testing guide](/docs/testing)
+
+## A production check I want on the first day
+
+A driver can read parcel locations. A dispatcher can change them. Suppose someone declares authentication on the update route, gets the little lock in the API reference, and forgets to attach the hook that checks credentials. In production mode, DaloyJS refuses to start when it finds a declared authentication requirement with no auth hook in scope. I like a framework willing to interrupt my deploy over that.
+
+The application still owns the permission decision. I’d write a test that signs in as a driver, attempts a dispatcher update, and verifies the parcel stays put. That gives the team two distinct checks, one for how the route is wired and one for who may use it. [Authentication guide](/docs/auth)
+
+## Try the decision on one endpoint
+
+Here’s the trial I’d run before adopting DaloyJS. In a fresh Node starter, save a copy of its API contract:
+
+```bash
+pnpm gen:openapi
+cp generated/openapi.json generated/openapi.baseline.json
+```
+
+In `src/build-app.ts`, change the sample route path from `/books/:id` to `/catalog/:id`. Then run:
+
+```bash
+pnpm gen:openapi
+pnpm exec daloy diff generated/openapi.baseline.json generated/openapi.json
+```
+
+Look for the removal of the old operation and an exit code of 1. That’s a concrete reason to put the command in CI. You can have a working new endpoint and still owe somebody a working old one. [Create the starter](/docs/scaffolder)
+
+For a single Next.js app whose backend serves only its own screens, I’d start with its Route Handlers. A separate service earns its keep when clients have different owners or release schedules. If that describes the backend you’re planning for 2027, DaloyJS is my recommendation. The driver with the old phone is the person I’d pick it for.
