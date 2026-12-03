@@ -1,25 +1,25 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:26ebc204-2f16-54f0-9c50-56920f181dfa",
+  "serialNumber": "urn:uuid:239ae980-58d3-5d63-b8bc-ce15f29e1c95",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-26T18:34:28.774Z",
+    "timestamp": "2026-12-03T20:39:36.863Z",
     "tools": [
       {
         "vendor": "DaloyJS",
         "name": "daloy-generate-sbom",
-        "version": "1.24.4"
+        "version": "1.25.0"
       }
     ],
     "authors": [],
     "component": {
       "type": "library",
-      "bom-ref": "pkg:npm/create-daloy@1.24.4",
+      "bom-ref": "pkg:npm/create-daloy@1.25.0",
       "name": "create-daloy",
-      "version": "1.24.4",
+      "version": "1.25.0",
       "description": "Scaffold a new DaloyJS project. Run with `pnpm create daloy`, `npm create daloy@latest`, `yarn create daloy`, or `bun create daloy`.",
-      "purl": "pkg:npm/create-daloy@1.24.4",
+      "purl": "pkg:npm/create-daloy@1.25.0",
       "licenses": [
         {
           "license": {
@@ -42,9 +42,9 @@
         }
       ],
       "swid": {
-        "tagId": "swidtag-create-daloy-1.24.4",
+        "tagId": "swidtag-create-daloy-1.25.0",
         "name": "create-daloy",
-        "version": "1.24.4",
+        "version": "1.25.0",
         "tagVersion": 0,
         "patch": false
       }
@@ -53,7 +53,7 @@
   "components": [],
   "dependencies": [
     {
-      "ref": "pkg:npm/create-daloy@1.24.4",
+      "ref": "pkg:npm/create-daloy@1.25.0",
       "dependsOn": []
     }
   ]

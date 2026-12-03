@@ -17,6 +17,8 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-03
+
 ### Added
 
 - **Post-quantum ML-DSA JWTs.** `createJwtVerifier()`, `createJwtSigner()` and

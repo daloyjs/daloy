@@ -20,7 +20,7 @@
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
-    "@daloyjs/core": "^1.24.4",
+    "@daloyjs/core": "^1.25.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
