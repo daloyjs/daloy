@@ -1077,6 +1077,17 @@ not refuse, but each would-be refusal is logged once as
 - **TLS termination.** Run behind HTTPS; the Node adapter speaks plain HTTP.
 - **Runtime compromise.** If the Node/Bun/Deno binary or the host is compromised, no framework can help.
 
+### Post-quantum cryptography
+
+A large quantum computer breaks RSA, ECDSA, EdDSA and Diffie-Hellman. It does not break HMAC, SHA-2 or scrypt in the same way. What that means here:
+
+- **Key exchange is not in core.** `@daloyjs/core` has no encryption and no key exchange, so "record now, decrypt later" is a property of the TLS your runtime and proxy negotiate (see § Out of scope, TLS termination). Use a runtime that offers the hybrid group `X25519MLKEM768`.
+- **Token signatures are in core, and ML-DSA is available.** `jwk()`, `createJwtVerifier()` and `createJwtSigner()` take `ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87` (FIPS 204, RFC 9964) through WebCrypto. They are never accepted unless the allowlist names them. The verifier requires `kty: "AKP"`, requires the key's `alg` to equal the token's algorithm (RFC 9964 makes `alg` mandatory and the key type is shared with other algorithms), checks the `pub` length for the parameter set, and refuses a verification key that carries `priv`. A runtime without ML-DSA rejects with `unsupported_alg`; there is no fallback to a classical algorithm.
+- **Symmetric code paths need no change.** Session, cursor and webhook HMACs, `HS*` tokens and scrypt password hashes are unaffected.
+- **Not yet covered.** `http-signatures` has only classical algorithms, and SLH-DSA is not available because WebCrypto does not provide it.
+
+Details and a TLS check script: <https://daloyjs.dev/docs/security/post-quantum>.
+
 ### AI-accelerated attackers
 
 LLMs and agentic tooling find subtle variants faster than humans. DaloyJS does not treat "AI on the other end" as a separate threat class — the same bug classes still get exploited. Our response is to shrink the surface and make defaults default-deny rather than to bolt on an "AI WAF":

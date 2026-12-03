@@ -17,6 +17,23 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+### Added
+
+- **Post-quantum ML-DSA JWTs.** `createJwtVerifier()`, `createJwtSigner()` and
+  `jwk()` accept `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87` (FIPS 204) under
+  their RFC 9964 names, with keys as `kty: "AKP"` JSON Web Keys or
+  `CryptoKey`s. They run through WebCrypto, so `@daloyjs/core` keeps zero
+  runtime dependencies, and they are never accepted unless the algorithm
+  allowlist names them. An AKP key must declare the same `alg` as the token,
+  carry a `pub` of the exact length for its parameter set, and, for
+  verification, no `priv`. On a runtime whose WebCrypto has no ML-DSA the
+  helpers reject with the new `unsupported_alg` code (`jwk()` answers `401`)
+  and never fall back to another algorithm. New exported types:
+  `MlDsaAlgorithm` and `AkpJsonWebKey`. ML-DSA tokens are 3 to 6 KB, too
+  large for a cookie; see the new
+  [post-quantum readiness](https://daloyjs.dev/docs/security/post-quantum)
+  page, which also covers checking the TLS key exchange your runtime uses.
+
 ## [1.24.4] - 2026-11-26
 
 ### Fixed

@@ -11,6 +11,11 @@
  * (with optional `iss` / `aud` checks) — none of which can be silenced in
  * production under `secureDefaults`.
  *
+ * Post-quantum ML-DSA signatures (FIPS 204, registered for JOSE by RFC 9964)
+ * are supported as `ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87`. Like every other
+ * algorithm they are never accepted unless the allowlist names them, and they
+ * need a runtime whose WebCrypto implements ML-DSA.
+ *
  * Pair with the webhook HMAC helpers in `@daloyjs/core` for body-bound
  * authentication, and with the `requireScopes()` middleware for
  * scope-based authorization on top of a verified JWT.
@@ -22,7 +27,22 @@ import { readNodeEnv } from "./internal-env.js";
 import { WEAK_SECRET_STRINGS } from "./security.js";
 import { assertTemporalClaims, TemporalClaimError } from "./time-claims.js";
 
-/** Algorithms understood by the helper. SHA-1 / `none` are deliberately absent. */
+/**
+ * Post-quantum ML-DSA signature algorithms (FIPS 204) under their RFC 9964
+ * JOSE names. The number is the parameter set: `ML-DSA-44`, `ML-DSA-65` and
+ * `ML-DSA-87` target NIST security categories 2, 3 and 5. A verifier accepts
+ * them only when its `algorithms` allowlist names them, and the runtime's
+ * WebCrypto must implement ML-DSA (check with
+ * `SubtleCrypto.supports("verify", "ML-DSA-65")` where available).
+ *
+ * @since 1.25.0
+ */
+export type MlDsaAlgorithm = "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";
+
+/**
+ * Algorithms understood by the helper. SHA-1 / `none` are deliberately absent.
+ * The {@link MlDsaAlgorithm} members are post-quantum signatures (since 1.25.0).
+ */
 export type JwtAlgorithm =
   | "HS256"
   | "HS384"
@@ -36,7 +56,8 @@ export type JwtAlgorithm =
   | "ES256"
   | "ES384"
   | "ES512"
-  | "EdDSA";
+  | "EdDSA"
+  | MlDsaAlgorithm;
 
 const SYMMETRIC: ReadonlySet<JwtAlgorithm> = new Set(["HS256", "HS384", "HS512"]);
 
@@ -51,7 +72,24 @@ const ASYMMETRIC: ReadonlySet<JwtAlgorithm> = new Set([
   "ES384",
   "ES512",
   "EdDSA",
+  "ML-DSA-44",
+  "ML-DSA-65",
+  "ML-DSA-87",
 ]);
+
+/**
+ * Length, in base64url characters, of the raw FIPS 204 public key for each
+ * ML-DSA parameter set (RFC 9964 Table 1: 1312, 1952 and 2592 bytes). Doubles
+ * as the "is this algorithm ML-DSA" lookup.
+ */
+const ML_DSA_PUB_B64URL_LENGTH: Readonly<Partial<Record<JwtAlgorithm, number>>> = {
+  "ML-DSA-44": 1750,
+  "ML-DSA-65": 2603,
+  "ML-DSA-87": 3456,
+};
+
+/** Length, in base64url characters, of the 32-byte ML-DSA seed (RFC 9964 §4). */
+const ML_DSA_SEED_B64URL_LENGTH = 43;
 
 const ALL_ALGS: ReadonlySet<string> = new Set([...SYMMETRIC, ...ASYMMETRIC]);
 
@@ -100,11 +138,39 @@ export interface JwtVerified {
 }
 
 /**
+ * RFC 9964 "AKP" (Algorithm Key Pair) JSON Web Key carrying an ML-DSA key.
+ * `alg` and `pub` are required on every key; `priv` is the 32-byte seed and
+ * appears only on a signing key, never on a key handed to a verifier.
+ *
+ * @since 1.25.0
+ */
+export interface AkpJsonWebKey {
+  /** Always `"AKP"`. */
+  kty: "AKP";
+  /** The ML-DSA parameter set this key belongs to. Required by RFC 9964 §3. */
+  alg: MlDsaAlgorithm;
+  /** Base64url of the raw FIPS 204 public key. */
+  pub: string;
+  /** Base64url of the 32-byte seed. Present only on a private (signing) key. */
+  priv?: string;
+  /** Key id used to select this key from a JWK Set. */
+  kid?: string;
+  /** Intended use (`"sig"`). */
+  use?: string;
+  /** Permitted operations (`"sign"`, `"verify"`). */
+  key_ops?: string[];
+  /** WebCrypto extractability flag, as emitted by `exportKey("jwk", ...)`. */
+  ext?: boolean;
+}
+
+/**
  * Key material accepted by the signer/verifier. Imported keys must match the
  * selected algorithm's family, hash and curve. Every HMAC key format must meet
  * the 32-byte minimum, and every RSA key must have a 2048-bit modulus or larger.
+ * ML-DSA keys are a `CryptoKey` or an {@link AkpJsonWebKey} whose `alg` equals
+ * the JWT algorithm.
  */
-export type JwtKeyMaterial = CryptoKey | Uint8Array | JsonWebKey;
+export type JwtKeyMaterial = CryptoKey | Uint8Array | JsonWebKey | AkpJsonWebKey;
 
 /** Options for {@link createJwtSigner}. */
 export interface JwtSignerOptions {
@@ -445,6 +511,89 @@ function algParams(alg: JwtAlgorithm): {
       return { name: "ECDSA", hash: "SHA-512", namedCurve: "P-521" };
     case "EdDSA":
       return { name: "Ed25519" };
+    case "ML-DSA-44":
+    case "ML-DSA-65":
+    case "ML-DSA-87":
+      // WebCrypto names the algorithm after the parameter set, so a key for
+      // one set can never satisfy assertKeyPolicy() for another.
+      return { name: alg };
+  }
+}
+
+function isB64urlOfLength(value: unknown, length: number): boolean {
+  return typeof value === "string" && value.length === length && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+/**
+ * Validate an ML-DSA JWK against RFC 9964 before WebCrypto sees it, so the
+ * outcome does not depend on how strict a given runtime's importer is.
+ * `kty` must be `"AKP"`; `alg` is required and must equal the JWT algorithm
+ * (the AKP key type is shared by other algorithms, so this is what binds the
+ * key to ML-DSA and to one parameter set); `pub` must have the exact length
+ * for that set; a verification key must not carry `priv`; a signing key's
+ * `priv` must be the 32-byte seed. Messages never echo JWK values.
+ * @throws JwtError (`invalid_key` or `key_algorithm_mismatch`).
+ * @internal
+ */
+function assertAkpJwk(
+  alg: JwtAlgorithm,
+  pubLength: number,
+  jwk: JsonWebKey,
+  usage: "sign" | "verify",
+): void {
+  const k = jwk as { kty?: unknown; alg?: unknown; pub?: unknown; priv?: unknown };
+  if (k.kty !== "AKP") {
+    throw new JwtError("invalid_key", `jwt(): ${alg} needs an RFC 9964 JWK with kty "AKP".`);
+  }
+  if (k.alg !== alg) {
+    throw new JwtError(
+      "key_algorithm_mismatch",
+      `jwt(): the AKP JWK must declare alg "${alg}" (RFC 9964 §3 requires alg on every AKP key).`,
+    );
+  }
+  if (!isB64urlOfLength(k.pub, pubLength)) {
+    throw new JwtError(
+      "invalid_key",
+      `jwt(): the AKP JWK's pub is not a base64url ${alg} public key of the expected length.`,
+    );
+  }
+  if (usage === "verify") {
+    if (k.priv !== undefined) {
+      throw new JwtError(
+        "invalid_key",
+        `jwt(): a ${alg} verification key must not carry priv; publish and load the public key only.`,
+      );
+    }
+  } else if (!isB64urlOfLength(k.priv, ML_DSA_SEED_B64URL_LENGTH)) {
+    throw new JwtError(
+      "invalid_key",
+      `jwt(): a ${alg} signing JWK needs priv set to the base64url 32-byte seed (RFC 9964 §4).`,
+    );
+  }
+}
+
+/**
+ * Import a validated ML-DSA JWK, turning WebCrypto's failures into
+ * {@link JwtError}s: `unsupported_alg` when the runtime has no ML-DSA, and
+ * `invalid_key` for anything else the importer refuses.
+ * @internal
+ */
+async function importAkpJwk(
+  alg: JwtAlgorithm,
+  jwk: JsonWebKey,
+  usage: "sign" | "verify",
+): Promise<CryptoKey> {
+  try {
+    return await getCrypto().subtle.importKey("jwk", jwk, { name: alg }, false, [usage]);
+  } catch (err) {
+    if ((err as { name?: unknown } | null)?.name === "NotSupportedError") {
+      throw new JwtError(
+        "unsupported_alg",
+        `jwt(): ${alg} is not available on this runtime: its WebCrypto does not implement ML-DSA. ` +
+          "Run on a runtime that does, or keep this verifier on a classical algorithm.",
+      );
+    }
+    throw new JwtError("invalid_key", `jwt(): the runtime refused the ${alg} JWK.`);
   }
 }
 
@@ -485,6 +634,13 @@ async function importKey(
     );
   }
   if (isJsonWebKey(material)) {
+    const mlDsaPubLength = ML_DSA_PUB_B64URL_LENGTH[alg];
+    if (mlDsaPubLength !== undefined) {
+      assertAkpJwk(alg, mlDsaPubLength, material, usage);
+      const imported = await importAkpJwk(alg, material, usage);
+      assertKeyPolicy(alg, imported);
+      return imported;
+    }
     const importAlgorithm =
       params.name === "HMAC"
         ? { name: "HMAC", hash: params.hash! }
@@ -593,12 +749,16 @@ function buildSignAlgorithm(alg: JwtAlgorithm): AlgorithmIdentifier | RsaPssPara
  * refuses payloads whose `exp - (iat | now)` exceeds `maxLifetimeSeconds`.
  * Imported keys must match the algorithm's family, hash and curve; HMAC and
  * RSA strength floors apply to CryptoKey and JWK inputs as well as raw bytes.
+ * An ML-DSA signer takes a `CryptoKey` or an {@link AkpJsonWebKey} with the
+ * 32-byte seed in `priv`; its tokens are several kilobytes, too large for a
+ * cookie.
  *
  * @param opts - Algorithm, key, and lifetime policy; see {@link JwtSignerOptions}.
  * @returns An object whose `sign(payload)` resolves to the compact JWS string.
  * @throws {JwtError} for `alg: "none"`, unknown algorithms, weak keys, a
  *   missing/invalid `maxLifetimeSeconds`, or `acknowledgeNoExp` in production.
- *   `sign()` also rejects imported keys that violate algorithm or strength policy.
+ *   `sign()` also rejects imported keys that violate algorithm or strength policy,
+ *   and rejects with `unsupported_alg` when the runtime's WebCrypto has no ML-DSA.
  * @since 0.21.0
  */
 export function createJwtSigner(opts: JwtSignerOptions): {
@@ -771,6 +931,9 @@ function normalizeStringSet(value: string | string[] | undefined): ReadonlySet<s
  * (bounded LRU, 64 entries) under their algorithm plus full JWK content, so a
  * cached key is reused only when the resolver returns identical material;
  * a rotated key under the same `kid` is always re-imported.
+ * ML-DSA (`ML-DSA-44` / `-65` / `-87`) is accepted only when listed in
+ * `algorithms`; its JWKs must be RFC 9964 "AKP" keys whose `alg` equals the
+ * token's algorithm, with a `pub` of the exact length for that parameter set.
  *
  * @param opts - Allowlist, key source, and claim checks; see {@link JwtVerifierOptions}.
  * @returns An object whose `verify(token)` resolves to the decoded
@@ -779,7 +942,8 @@ function normalizeStringSet(value: string | string[] | undefined): ReadonlySet<s
  *   in the allowlist, weak HS* secrets, HS* mixed with a JWK source, or (in
  *   production, per `env` or `NODE_ENV`) no `audience` without
  *   `allowAnyAudience: true`. `verify()` also rejects imported keys that
- *   violate algorithm or strength policy.
+ *   violate algorithm or strength policy, and rejects with `unsupported_alg`
+ *   when an ML-DSA key is needed but the runtime's WebCrypto has no ML-DSA.
  * @since 0.21.0
  */
 export function createJwtVerifier(opts: JwtVerifierOptions): {

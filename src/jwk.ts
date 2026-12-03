@@ -5,15 +5,17 @@
  *
  * Security defaults that cannot be silenced:
  *
- * - Asymmetric-only allowlist (`RS*` / `PS*` / `ES*` / `EdDSA`). Symmetric
- *   `HS*` algorithms are refused at construction — JWK / JWKS keys are
- *   public, and accepting `HS256` signed with the RSA public key is the
+ * - Asymmetric-only allowlist (`RS*` / `PS*` / `ES*` / `EdDSA`, plus the
+ *   post-quantum `ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87` when listed).
+ *   Symmetric `HS*` algorithms are refused at construction — JWK / JWKS keys
+ *   are public, and accepting `HS256` signed with the RSA public key is the
  *   classic JWKS confused-deputy attack.
  * - `kid` header REQUIRED on every token. Matching JWK is selected from the
  *   JWKS by `kid`. A token without `kid`, or with a `kid` not present in
  *   the JWKS, is rejected with `401`.
  * - JWT-header `alg` MUST be in the allowlist. When the JWK declares its own
- *   `alg`, the two MUST agree (RFC 7517 §4.4 cross-check).
+ *   `alg`, the two MUST agree (RFC 7517 §4.4 cross-check). An ML-DSA key is
+ *   an RFC 9964 "AKP" JWK, on which `alg` is mandatory and must match.
  * - `exp` / `nbf` / `iat` validated on every verify.
  * - JWKS URLs MUST be `https://` (refused at construction otherwise).
  *   Redirects are refused so the HTTPS/key-authority boundary is not bypassed.
@@ -34,6 +36,7 @@ import {
   assertAudienceConfigured,
   createJwtVerifier,
   JwtError,
+  type AkpJsonWebKey,
   type JwtAlgorithm,
   type JwtKeyMaterial,
   type JwtVerified,
@@ -42,7 +45,11 @@ import { parseBearerToken } from "./security.js";
 import type { Hooks, PreBodyContext } from "./types.js";
 import { markAuthPassed, stampAuthHook } from "./internal-auth.js";
 
-/** Asymmetric algorithms accepted by {@link jwk}. */
+/**
+ * Asymmetric algorithms accepted by {@link jwk}. Includes the post-quantum
+ * `ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87` (since 1.25.0), which need a
+ * runtime whose WebCrypto implements ML-DSA.
+ */
 export type JwkAlgorithm = Exclude<JwtAlgorithm, "HS256" | "HS384" | "HS512">;
 
 const ALLOWED_JWK_ALGS: ReadonlySet<JwkAlgorithm> = new Set([
@@ -56,6 +63,9 @@ const ALLOWED_JWK_ALGS: ReadonlySet<JwkAlgorithm> = new Set([
   "ES384",
   "ES512",
   "EdDSA",
+  "ML-DSA-44",
+  "ML-DSA-65",
+  "ML-DSA-87",
 ]);
 
 /** Minimal JWKS document shape (RFC 7517 §5). */
@@ -64,8 +74,9 @@ export interface JwkSet {
    * Public JWKs; each entry should carry a `kid` so tokens can select their key.
    * Typed as the Web Crypto `JsonWebKey` plus `kid` (since 1.12.0), so a key
    * exported with `crypto.subtle.exportKey("jwk", ...)` can be tagged inline.
+   * ML-DSA keys use the RFC 9964 {@link AkpJsonWebKey} shape (since 1.25.0).
    */
-  keys: Array<JsonWebKey & { kid?: string }>;
+  keys: Array<(JsonWebKey | AkpJsonWebKey) & { kid?: string }>;
 }
 
 /**
@@ -95,7 +106,9 @@ export interface JwkOptions {
   jwks: JwkSource;
   /**
    * Explicit asymmetric algorithm allowlist. Required and non-empty.
-   * Symmetric `HS*` algorithms are refused at construction time.
+   * Symmetric `HS*` algorithms are refused at construction time. List an
+   * `ML-DSA-*` algorithm to accept post-quantum tokens from an issuer that
+   * publishes ML-DSA keys; nothing accepts them by default.
    */
   algorithms: JwkAlgorithm[];
   /** Optional expected issuer (string or allowlist). */
@@ -333,6 +346,8 @@ function makeJwksLoader(
  * each key is WebCrypto-imported once for the life of the middleware (cached
  * by its full content, so same-`kid` rotations take effect immediately).
  * Set `maxLifetimeSeconds` to require expiry and cap accepted token lifetimes.
+ * ML-DSA tokens verify when their algorithm is listed and the JWKS carries a
+ * matching RFC 9964 "AKP" key; on a runtime without ML-DSA they are a `401`.
  * A Bearer token containing whitespace or a comma (including comma-joined
  * duplicate `Authorization` headers) is a `401` before verification.
  *

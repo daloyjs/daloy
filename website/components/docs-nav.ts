@@ -122,6 +122,11 @@ export const docsNav: DocsNavSection[] = [
         href: "/docs/security/resource-authorization" as Route,
       },
       { title: "JWT & auth safeguards", href: "/docs/security/auth-slice" as Route },
+      {
+        title: "Post-quantum readiness",
+        href: "/docs/security/post-quantum" as Route,
+        badge: "new",
+      },
       { title: "Sessions", href: "/docs/security/session" as Route },
       { title: "CSRF protection", href: "/docs/security/csrf" as Route },
       { title: "Cookie helpers", href: "/docs/security/cookies" as Route },

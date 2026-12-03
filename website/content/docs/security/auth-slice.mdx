@@ -48,7 +48,7 @@ Daloy provides a cohesive set of authentication safeguards. Each one is additive
 
 ## 1. `jwk()` middleware
 
-Drop-in Bearer-token middleware backed by a JWKS source. The algorithm allowlist is intentionally narrow: only `RS256` / `RS384` / `RS512`, `PS256` / `PS384` / `PS512`, `ES256` / `ES384` / `ES512`, and `EdDSA`. Symmetric `HS*` algorithms are refused at construction, the classic confused-deputy "HS256 verified with the JWKS public key as the HMAC secret" attack cannot be configured. The middleware is exported from the dedicated subpath `@daloyjs/core/jwk` and from the package root.
+Drop-in Bearer-token middleware backed by a JWKS source. The algorithm allowlist is intentionally narrow: only `RS256` / `RS384` / `RS512`, `PS256` / `PS384` / `PS512`, `ES256` / `ES384` / `ES512`, `EdDSA`, and the post-quantum `ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87` (see [post-quantum readiness](/docs/security/post-quantum)). Symmetric `HS*` algorithms are refused at construction, the classic confused-deputy "HS256 verified with the JWKS public key as the HMAC secret" attack cannot be configured. The middleware is exported from the dedicated subpath `@daloyjs/core/jwk` and from the package root.
 
 <SequenceDiagram title="Verifying a Bearer token with jwk()" participants={["Client", "jwk() middleware", "IdP JWKS"]} steps={[
           {

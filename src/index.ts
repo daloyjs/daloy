@@ -280,11 +280,13 @@ export {
   DEFAULT_JWT_MAX_LIFETIME_SECONDS,
 } from "./jwt.js";
 export type {
+  AkpJsonWebKey,
   JwtAlgorithm,
   JwtKeyMaterial,
   JwtSignerOptions,
   JwtVerifierOptions,
   JwtVerified,
+  MlDsaAlgorithm,
 } from "./jwt.js";
 export { jwk } from "./jwk.js";
 export type { JwkAlgorithm, JwkOptions, JwkSet, JwkSource, JwkVerifyHook } from "./jwk.js";

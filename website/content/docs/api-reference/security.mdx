@@ -196,9 +196,22 @@ type JwtAlgorithm =
   | "RS256" | "RS384" | "RS512"
   | "PS256" | "PS384" | "PS512"
   | "ES256" | "ES384" | "ES512"
-  | "EdDSA";                            // "none" deliberately absent
+  | "EdDSA"
+  | MlDsaAlgorithm;                     // "none" deliberately absent
 
-type JwtKeyMaterial = CryptoKey | Uint8Array | JsonWebKey;
+// Post-quantum signatures (FIPS 204, RFC 9964). Accepted only when listed.
+type MlDsaAlgorithm = "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";
+
+// RFC 9964 key shape for ML-DSA. `priv` (the 32-byte seed) only on a signing key.
+interface AkpJsonWebKey {
+  kty: "AKP";
+  alg: MlDsaAlgorithm;
+  pub: string;
+  priv?: string;
+  kid?: string;
+}
+
+type JwtKeyMaterial = CryptoKey | Uint8Array | JsonWebKey | AkpJsonWebKey;
 
 createJwtSigner(opts: JwtSignerOptions): {
   sign(payload: Record<string, unknown>, opts?): Promise<string>;
