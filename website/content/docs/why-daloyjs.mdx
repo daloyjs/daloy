@@ -1,0 +1,92 @@
+---
+title: Why DaloyJS
+description: Why DaloyJS exists, with secure runtime defaults and a hardened supply chain for AI-assisted teams, and how it compares with Hono, Fastify and Elysia.
+keywords:
+  - why DaloyJS
+  - DaloyJS vs Hono
+  - DaloyJS vs Fastify
+  - DaloyJS vs Elysia
+  - DaloyJS vs ts-rest
+  - secure-by-default TypeScript framework
+  - AI-assisted backend security
+sitemap:
+  priority: 0.8
+  changeFrequency: monthly
+---
+
+# Why DaloyJS
+
+DaloyJS is a contract-first TypeScript REST API framework built for AI-assisted teams. This page is the longer answer to "why another framework": the problem it was built for, how it compares with the stacks it borrows from, and the tradeoffs it removes.
+
+## Built for the vibe-coding era
+
+Most backend code is now written with AI. Non-developers describe an app and ship whatever the model produces; engineers let agents install dependencies, run tests, and open PRs. The code works on the happy path and gets deployed within the hour, usually with no body limits, skippable input validation, admin routes left mounted on the public app, and an outbound `fetch` that will happily call cloud-metadata endpoints. At the same time, the dependency tree itself has become the attack surface: self-replicating npm worms, malicious `postinstall` scripts, CI cache-poisoning, and **slopsquatting**, where an attacker pre-registers a package name an AI assistant is likely to hallucinate.
+
+DaloyJS is built for exactly this moment, from two directions at once:
+
+- **Secure defaults in the runtime.** Body limits, prototype-pollution-safe JSON, path-traversal rejection, request timeouts, header-injection guards, real `405`s, and RFC 9457 problem+json with prod-mode redaction are on in the constructor, so the common gaps are closed when nobody remembered to close them. When the environment resolves to production (`env: "production"`, `production: true`, or `NODE_ENV=production`), the app also _refuses to boot_ on the unsafe configuration it knows about: weak session secrets, a state-changing session route with no CSRF protection, `auth:` declared with no auth hook, and more (see [Boot guards](/docs/security/boot-guards)). Some checks apply in every environment, such as `cors()` refusing a wildcard origin with credentials. A request carrying `X-Forwarded-*` or a vendor client-IP header gets a `500` in production until you declare `behindProxy`. With no environment signal, or (from 1.5.4) an unrecognized `NODE_ENV` such as `staging`, each would-be refusal is logged as a warning instead.
+- **A hardened supply chain.** `@daloyjs/core` ships **zero runtime dependencies**, is published with npm provenance and CycloneDX + SPDX SBOMs, and the pnpm scaffold settings (`ignoreScripts`, a 24-hour release-age cooldown, source-verified lockfiles) plus the repo's CI `verify:*` gates shrink the blast radius of the campaigns making headlines. They reduce that risk; they do not remove it (see [SECURITY.md](https://github.com/daloyjs/daloy/blob/main/SECURITY.md) for what remains).
+
+<BranchDiagram title="Two directions at once" source={{
+          eyebrow: "the gap",
+          label: "AI-written backends ship fast",
+          detail: "the happy path works, the guards are missing",
+        }} branches={[
+          {
+            eyebrow: "in the runtime",
+            label: "Secure defaults",
+            detail: "on in the constructor, refuse to boot in production",
+            tone: "accent",
+          },
+          {
+            eyebrow: "install and publish",
+            label: "Hardened supply chain",
+            detail: "zero runtime dependencies, provenance, SBOMs",
+            tone: "accent",
+          },
+        ]} converge={{
+          label: "The secure path is the easy path",
+          detail: "no cost in developer experience or portability",
+          tone: "success",
+        }} />
+
+The point is that none of this costs you developer experience or portability: you keep contract-first DX in the league of ts-rest, Elysia, and FastAPI, and Hono-grade portability across Node, Bun, Deno, Workers, Vercel, Fastly, and Lambda. The aim is to make the secure path the path of least resistance. See [Vibe Coding Security: what DaloyJS already blocks](/blog/vibe-coding-security-what-daloyjs-already-blocks) and the [security docs](/docs/security).
+
+## The best ideas from each stack
+
+DaloyJS exists to be the framework you'd build if you took the best ideas from each modern stack:
+
+| You want                                                   | Today's best-of                                                       | What DaloyJS gives you                                                                                                                                                                                    |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Best **OpenAPI ergonomics**                                | [FastAPI](https://fastapi.tiangolo.com)                               | OpenAPI 3.1 from a single route definition; `docs: true` mounts `/docs` and `/openapi.json`.                                                                                                              |
+| Best **Vercel / serverless / edge fit**                    | [Hono](https://hono.dev/docs/)                                        | Web-standard `Request → Response` core with adapters for Node, Bun, Deno, Cloudflare, Vercel, Fastly, Lambda, and Azure.                                                                                |
+| Mature **Swagger / docs / ops** in Node                    | [Fastify](https://fastify.dev/docs/latest/Reference/)                 | Encapsulated plugins, structured logger, graceful shutdown, request ids, and lifecycle hooks, all first-party.                                                                                           |
+| Modern **TS-first DX**, Bun acceptable                     | [Elysia](https://elysiajs.com/at-glance.html)                         | End-to-end typed handlers, typed context, and a typed in-process client: no codegen step required.                                                                                                       |
+| Best-in-class **typed client codegen** for any consumer    | [Hey API](https://heyapi.dev/openapi-ts/get-started)                  | One `pnpm gen` command emits a fully-typed fetch SDK from your live OpenAPI spec.                                                                                                                         |
+| **Contract-first typed client, no codegen**                | [ts-rest](https://ts-rest.com/)                                       | Your route definition _is_ the contract: an in-process typed client with zero codegen, plus OpenAPI 3.1 + a Hey API SDK for consumers that can't import your types.                                       |
+| Opinionated **DI / module architecture** for large teams   | [NestJS](https://docs.nestjs.com/)                                    | Plugin encapsulation, `register()` prefixes, and `defineDependency()` typed-DI with per-request dedup: no decorators.                                                                                    |
+| Minimalist **async middleware cascade**                    | [Koa](https://koajs.com/)                                             | Koa-style `Context` on a web-standard core, with validation, OpenAPI, errors, and security headers in-box.                                                                                                |
+| **Services + real-time** API framework                     | [FeathersJS](https://feathersjs.com/)                                 | First-party `app.ws()` with CSWSH refuse-to-boot guards, plus SSE / NDJSON streaming and raw `Response` passthrough (return a Vercel AI SDK stream straight from a handler) over explicit OpenAPI routes. |
+| Battle-tested **Node middleware compatibility**            | [Express v5](https://expressjs.com/en/blog/2024-10-15-v5-release)     | Regex-free trie router, schema-validated routes, RFC 9457 problem+json, and production refuse-to-boot guards on every runtime.                                                                            |
+| **Portable supply-chain hardening** for the apps you build | [pnpm](https://pnpm.io/motivation) defaults + a zero-runtime-dep core | Hardened pnpm install settings, source-verified lockfiles, zero runtime deps, CycloneDX + SPDX SBOM, and npm provenance attestations.                                                                     |
+
+## Why a new framework?
+
+Each existing stack is excellent at one thing and forces tradeoffs everywhere else:
+
+- Hono is small and portable but OpenAPI is a plugin afterthought.
+- Elysia has gorgeous typing but pulls you toward Bun.
+- Fastify has the best Node ops story but is Node-only and validation/types/docs are not unified.
+- FastAPI has the best docs ergonomics, but it's Python.
+- Hey API gives you the best typed client, but you still need a server that produces a clean spec.
+- ts-rest gives lovely end-to-end types from a shared contract, but it rides on top of another server (Express/Fastify/Nest/Next), its safety is TypeScript-only, and OpenAPI and security are bring-your-own.
+- npm leaves supply-chain protection up to you.
+
+DaloyJS combines the wins:
+
+1. **Explicit contracts, minimal ceremony.** One `app.get(path, contract, handler)` (or the matching shorthand, or `app.route({...})` for reusable contracts) is the source of truth for validation, types, OpenAPI, the typed client, and contract tests.
+2. **One source of truth for validation, typing, and docs** via [Standard Schema](https://github.com/standard-schema/standard-schema): Zod 4 / Valibot / ArkType / TypeBox all work, no lock-in.
+3. **Portable core, optional runtime optimizations**: the only thing the core knows is `Request → Response`. Adapters live at the edge.
+4. **Security guardrails by default: bad defaults are bugs.** The core enforces body limits, prototype-pollution-safe JSON, path-traversal rejection, request timeouts, content-type checks, and RFC 9457 problem+json errors with prod-mode redaction. First-party middleware covers Helmet-grade headers, CORS, CSRF, rate limits, request ids, and signed-cookie sessions.
+5. **Tooling and inspectability over magic.** `app.introspect()` is a public API; contract-test runner is built in.
+6. **Optimize for large-team maintenance**, not only solo-dev speed. Encapsulated plugins, decorators, request ids, structured logger.

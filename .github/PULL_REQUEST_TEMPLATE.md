@@ -27,7 +27,7 @@ for a PR to be considered ready for review.
 - [ ] `pnpm test` (or `pnpm coverage` for release-bound changes)
 - [ ] Tests cover the new behaviour (happy + unhappy paths)
 - [ ] Docs / `website/` updated if user-visible behaviour changed
-- [ ] README "Status" table updated if a capability changed
+- [ ] Feature inventory (`website/content/docs/features.mdx`) updated if a capability changed
 
 ### Security review (only the boxes that apply)
 

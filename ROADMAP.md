@@ -16,7 +16,7 @@ Source of truth for what's shipped, what's next, and the order we plan to ship i
 3. `pnpm typecheck`, `pnpm test`, `pnpm build`, and CI pass.
 4. Security impact considered; `SECURITY.md` or threat notes updated when relevant.
 5. Public-facing docs (`website/app/docs/...`) updated.
-6. README "Status" table reflects new capability.
+6. Feature inventory (`website/content/docs/features.mdx`) reflects new capability.
 
 ---
 
@@ -328,8 +328,8 @@ publishing while upstream still supports them.
       at Deno usage signals (JSR downloads, `deno-basic` scaffolds, Deno
       issues). If Deno is unmaintained, deprecate the adapter and `deno-basic`
       in a minor release, then remove them in the next major (adapter export,
-      template, `_ci/deno`, `create-daloy` tests, runtime smoke test, docs and
-      the README Status table).
+      template, `_ci/deno`, `create-daloy` tests, runtime smoke test, docs, the
+      feature inventory page and the README Features table).
 - [ ] **Ongoing — JSR.** Keep publishing `@daloyjs/daloy` while JSR operates.
       Re-evaluate only if Cloudflare changes JSR's terms, governance, OIDC
       GitHub Actions publishing, or Sigstore provenance support. JSR is

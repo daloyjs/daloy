@@ -135,8 +135,10 @@ by default.
 
 ### 6. Documentation and release coordination
 
-- Every user-visible change updates the docs under `website/` and the
-  "Status" table in [README.md](./README.md), per [AGENTS.md](./AGENTS.md).
+- Every user-visible change updates the docs under `website/`, including the
+  feature inventory (`website/content/docs/features.mdx`), per
+  [AGENTS.md](./AGENTS.md). The README stays short: it changes only when a
+  whole new area appears.
 - Blog posts and marketing pages follow the rules in
   [website/AGENTS.md](./website/AGENTS.md) (voice, dates, sitemap entry,
   nav entry).

@@ -22,6 +22,7 @@ export const docsNav: DocsNavSection[] = [
     title: "Start here",
     items: [
       { title: "Introduction", href: "/docs" as Route },
+      { title: "Why DaloyJS", href: "/docs/why-daloyjs" as Route, badge: "new" },
       { title: "Installation", href: "/docs/installation" as Route },
       { title: "Getting started", href: "/docs/getting-started" as Route },
       { title: "Scaffold a project", href: "/docs/scaffolder" as Route },
@@ -394,6 +395,7 @@ export const docsNav: DocsNavSection[] = [
         title: "Runtime adapters",
         href: "/docs/api-reference/adapters" as Route,
       },
+      { title: "Feature inventory", href: "/docs/features" as Route, badge: "new" },
     ],
   },
 ];
