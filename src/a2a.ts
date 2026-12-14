@@ -1,7 +1,8 @@
 import { readNodeEnv } from "./internal-env.js";
 import type { Hooks, PathString, RouteDefinition } from "./types.js";
 import type { StandardSchemaV1 } from "./schema.js";
-import { mediaTypeEssence, randomId, safeJsonParseLimited } from "./security.js";
+import { BadRequestError, PayloadTooLargeError } from "./errors.js";
+import { mediaTypeEssence, randomId, readBodyLimited, safeJsonParseLimited } from "./security.js";
 import { compileOriginAllowlist, isAllowedAgentOrigin } from "./origin-allowlist.js";
 
 /**
@@ -492,7 +493,15 @@ export interface A2aHandlerOptions {
    * origin gets `403` (DNS-rebinding defense, same rule as MCP).
    */
   allowedOrigins?: readonly string[];
-  /** Maximum JSON-RPC body size in bytes. Defaults to 256 KiB. */
+  /**
+   * Maximum JSON-RPC body size in bytes. Defaults to 256 KiB.
+   *
+   * Security: enforced while the body is read. A declared `Content-Length`
+   * above the cap is answered `413` without reading the body, and a body
+   * sent without one (chunked) is cancelled at the first chunk past the cap,
+   * so an oversized request is never buffered whole. An invalid
+   * `Content-Length` is answered `400`.
+   */
   maxBodyBytes?: number;
   /** Maximum messages kept in a stored task's history. Defaults to 50. */
   maxHistory?: number;
@@ -1592,13 +1601,20 @@ export function createA2aHandler(options: A2aHandlerOptions): A2aHandler {
     if (essence !== "application/json" && essence !== "application/a2a+json") {
       return rpcError(null, CODES.invalidRequest, "A2A requests must use application/json.", undefined, 415);
     }
-    const declared = Number(request.headers.get("content-length") ?? "");
-    if (Number.isFinite(declared) && declared > maxBodyBytes) {
-      return rpcError(null, CODES.invalidRequest, "Request body too large.", undefined, 413);
-    }
-    const body = await request.arrayBuffer();
-    if (body.byteLength > maxBodyBytes) {
-      return rpcError(null, CODES.invalidRequest, "Request body too large.", undefined, 413);
+    // Bounded read: a declared oversize body is refused unread, and one with
+    // no (or a low) Content-Length is cancelled at the first chunk past the
+    // cap instead of being buffered whole first.
+    let body: Uint8Array;
+    try {
+      body = await readBodyLimited(request, maxBodyBytes);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return rpcError(null, CODES.invalidRequest, "Request body too large.", undefined, 413);
+      }
+      if (err instanceof BadRequestError) {
+        return rpcError(null, CODES.invalidRequest, "Invalid Content-Length.", undefined, 400);
+      }
+      throw err;
     }
     let message: Record<string, unknown>;
     try {

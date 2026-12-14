@@ -553,6 +553,44 @@ describe("A2A JSON-RPC transport", () => {
       headers: { "content-length": "1000000" },
     });
     assert.equal(declared.status, 413);
+    // A body with no Content-Length is cancelled at the cap, not buffered whole.
+    const progress = { pulled: 0, cancelled: false };
+    const endless = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (progress.pulled >= 1000) return controller.close();
+          progress.pulled++;
+          controller.enqueue(new Uint8Array(1024).fill(0x20));
+        },
+        cancel() {
+          progress.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    const streamed = await raw(agent({ maxBodyBytes: 1024 }), {
+      method: "POST",
+      body: endless,
+      duplex: "half",
+    } as Parameters<typeof raw>[1]);
+    assert.equal(streamed.status, 413);
+    assert.ok(progress.pulled <= 3, `read ${progress.pulled} chunks past a 1 KiB cap`);
+    assert.equal(progress.cancelled, true);
+    // Happy path: a streamed body inside the cap is still answered.
+    const fits = await raw(agent(), {
+      method: "POST",
+      body: new Blob([
+        JSON.stringify({ jsonrpc: "2.0", id: 1, method: "SendMessage", params: { message: userMessage() } }),
+      ]).stream(),
+      duplex: "half",
+    } as Parameters<typeof raw>[1]);
+    assert.equal(fits.status, 200);
+    const badLength = await raw(agent(), {
+      method: "POST",
+      body: "{}",
+      headers: { "content-length": "-5" },
+    });
+    assert.equal(badLength.status, 400);
     const badUtf8 = await agent().handleRpc(
       new Request(ENDPOINT, {
         method: "POST",

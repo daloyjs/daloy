@@ -10,6 +10,16 @@ overrides:
   "source-map-js@<1.2.2": "^1.2.2"
   "brace-expansion@>=5.0.0 <5.0.12": "^5.0.12"
   "ip-address@>=10.0.0 <10.7.4": "^10.7.4"
+  # css-what < 8.1.0 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
+  # GHSA-9j36-46c5-8qff) reaches the tree through linkedom > css-select, whose
+  # range already allows the fix. Drop once the lockfile resolves 8.1.0 itself.
+  "css-what@>=3.0.0 <8.1.0": "^8.1.0"
+  # Both arrive through the build-time shadcn CLI only (2026-12 audit).
+  # cross-spawn: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f.
+  # minimatch: GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4; the fix exists only on
+  # the 11.x line, so this crosses a major for @ts-morph/common (it asks ^10).
+  "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
+  "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
 
 allowBuilds:
   esbuild: true

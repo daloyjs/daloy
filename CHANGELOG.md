@@ -19,6 +19,14 @@ For the forward-looking plan and the full thematic release log, see
 
 ### Fixed
 
+- **MCP and A2A handlers enforce `maxBodyBytes` while reading.**
+  `createMcpHandler()` and `createA2aHandler()` read the request through the
+  bounded reader, so a body sent without `Content-Length` is cancelled at the
+  first chunk past the cap instead of being buffered whole before the size
+  check. This matters when a handler is mounted outside a DaloyJS `App`, where
+  no app-level `bodyLimitBytes` runs first. An invalid `Content-Length` is now
+  answered `400`.
+
 - **JWT key handling after an adversarial pass on the ML-DSA code.** A JWK
   whose key type does not fit the algorithm, and `sign()` given a public or
   verify-only `CryptoKey`, now reject with `JwtError` `invalid_key` instead

@@ -3,7 +3,8 @@ import type { Hooks, PathString, RouteDefinition } from "./types.js";
 import { markAuthPassed, stampAuthHook } from "./internal-auth.js";
 import { every } from "./combine.js";
 import type { StandardSchemaV1 } from "./schema.js";
-import { mediaTypeEssence, safeJsonParse, safeJsonParseLimited } from "./security.js";
+import { BadRequestError, PayloadTooLargeError } from "./errors.js";
+import { mediaTypeEssence, readBodyLimited, safeJsonParse, safeJsonParseLimited } from "./security.js";
 import { compileOriginAllowlist, isAllowedAgentOrigin } from "./origin-allowlist.js";
 
 /**
@@ -888,7 +889,15 @@ export interface McpHandlerOptions {
    * Defaults to {@link MCP_PROTOCOL_VERSION}.
    */
   preferredProtocolVersion?: string;
-  /** Maximum accepted JSON-RPC body size in bytes. Defaults to 256 KiB. */
+  /**
+   * Maximum accepted JSON-RPC body size in bytes. Defaults to 256 KiB.
+   *
+   * Security: enforced while the body is read. A declared `Content-Length`
+   * above the cap is answered `413` without reading the body, and a body
+   * sent without one (chunked) is cancelled at the first chunk past the cap,
+   * so an oversized request is never buffered whole. An invalid
+   * `Content-Length` is answered `400`.
+   */
   maxBodyBytes?: number;
   /**
    * Extra headers added to every JSON response. Use this for endpoint-local
@@ -2326,14 +2335,20 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       );
     }
 
-    const declaredLength = Number(request.headers.get("content-length") ?? "");
-    if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
-      return rpcError(null, INVALID_REQUEST, "Request body too large.", undefined, 413, headers);
-    }
-
-    const body = await request.arrayBuffer();
-    if (body.byteLength > maxBodyBytes) {
-      return rpcError(null, INVALID_REQUEST, "Request body too large.", undefined, 413, headers);
+    // Read through the bounded reader: it refuses a declared oversize body
+    // without reading it and stops a body with no (or a low) Content-Length
+    // at the first chunk past the cap, instead of buffering it whole first.
+    let body: Uint8Array;
+    try {
+      body = await readBodyLimited(request, maxBodyBytes);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return rpcError(null, INVALID_REQUEST, "Request body too large.", undefined, 413, headers);
+      }
+      if (err instanceof BadRequestError) {
+        return rpcError(null, INVALID_REQUEST, "Invalid Content-Length.", undefined, 400, headers);
+      }
+      throw err;
     }
 
     let raw: string;

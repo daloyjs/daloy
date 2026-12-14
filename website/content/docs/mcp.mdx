@@ -916,6 +916,7 @@ app.post(
 - Prefer `mcpRoutes()` (with `{ hooks }` for endpoint-scoped auth) over a hand-rolled route. A hand-rolled route is invisible to the boot guard unless it declares `auth`.
 - Authorize per tool, not just per server. Read the verified principal from [`ctx.state`](#caller-identity) and check its scopes in each side-effecting tool. Never take identity from a header, an argument, or `clientInfo`.
 - Validate audience and issuer on incoming tokens (for example `jwk({ audience, issuer })`) so a token minted for another service is refused. Do not forward the caller's token to downstream APIs (token passthrough). Call them with the server's own credentials and the caller's identity as data.
+- The request body is capped by `maxBodyBytes` (256 KiB by default) while it is read: a declared `Content-Length` above the cap gets `413` without the body being read, and a chunked body is cancelled at the first chunk past the cap, so the cap also holds when `createMcpHandler()` is mounted outside a DaloyJS `App`.
 - Tool `annotations` (`readOnlyHint`, `destructiveHint`, and so on) are hints for the client's UI. The server enforces none of them.
 - Treat everything a tool or resource returns as untrusted text for the model. Database rows, web pages, emails, and tickets can carry instructions (indirect prompt injection). Return only the fields the task needs, and never put secrets in results.
 - Fail at startup when a token or key environment variable is missing, instead of discovering it on the first request.

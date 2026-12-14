@@ -1459,3 +1459,94 @@ test("resources/read refuses URIs over maxResourceUriLength before matching", as
     /maxResourceUriLength must be a positive integer/
   );
 });
+
+/** A chunked request body (no Content-Length) that records how far it was read. */
+function streamedRequest(chunks: number, chunkBytes: number) {
+  const state = { pulled: 0, cancelled: false };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (state.pulled >= chunks) return controller.close();
+        state.pulled++;
+        controller.enqueue(new Uint8Array(chunkBytes).fill(0x20));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    },
+    // No read-ahead, so `pulled` counts only what the handler asked for.
+    { highWaterMark: 0 }
+  );
+  const request = new Request(ENDPOINT, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    duplex: "half",
+  } as RequestInit);
+  return { request, state };
+}
+
+test("createMcpHandler stops reading a body with no Content-Length at the cap", async () => {
+  const handler = createMcpHandler({
+    serverInfo: { name: "small", version: "1.0.0" },
+    maxBodyBytes: 1024,
+  });
+  // 1000 x 1 KiB with no Content-Length: the old code buffered all of it
+  // before comparing sizes.
+  const { request, state } = streamedRequest(1000, 1024);
+  assert.equal(request.headers.get("content-length"), null);
+  const res = await handler(request);
+  assert.equal(res.status, 413);
+  assert.equal(((await res.json()) as RpcResponse).error?.message, "Request body too large.");
+  assert.ok(state.pulled <= 3, `read ${state.pulled} chunks past a 1 KiB cap`);
+  assert.equal(state.cancelled, true);
+});
+
+test("createMcpHandler still answers a streamed body that fits the cap", async () => {
+  const handler = createMcpHandler({
+    serverInfo: { name: "small", version: "1.0.0" },
+    maxBodyBytes: 1024,
+  });
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" })
+  );
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      // Split across two chunks to exercise reassembly.
+      controller.enqueue(payload.subarray(0, 10));
+      controller.enqueue(payload.subarray(10));
+      controller.close();
+    },
+  });
+  const res = await handler(
+    new Request(ENDPOINT, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      duplex: "half",
+    } as RequestInit)
+  );
+  assert.equal(res.status, 200);
+  assert.equal(((await res.json()) as RpcResponse).id, 7);
+});
+
+test("createMcpHandler refuses a declared oversize body without reading it", async () => {
+  const handler = createMcpHandler({
+    serverInfo: { name: "small", version: "1.0.0" },
+    maxBodyBytes: 1024,
+  });
+  const { request, state } = streamedRequest(1000, 1024);
+  request.headers.set("content-length", String(1000 * 1024));
+  const res = await handler(request);
+  assert.equal(res.status, 413);
+  assert.equal(state.pulled, 0);
+});
+
+test("createMcpHandler answers an invalid Content-Length with 400", async () => {
+  const handler = createMcpHandler({ serverInfo: { name: "small", version: "1.0.0" } });
+  const { request } = streamedRequest(1, 8);
+  request.headers.set("content-length", "-5");
+  const res = await handler(request);
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as RpcResponse).error?.message, "Invalid Content-Length.");
+});
