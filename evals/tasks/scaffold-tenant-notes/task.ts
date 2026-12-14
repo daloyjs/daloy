@@ -61,7 +61,7 @@ export function tenantForKey(key: string | undefined): string | undefined {
 }
 `,
     "src/notes/routes.ts": `import { z } from "zod";
-import { NotFoundError, UnauthorizedError, type App } from "@daloyjs/core";
+import { markAuthHook, NotFoundError, UnauthorizedError, type App } from "@daloyjs/core";
 import { tenantForKey } from "./tenants.ts";
 
 const Note = z.object({ id: z.string(), title: z.string() }).strict();
@@ -80,11 +80,19 @@ const view = (n: StoredNote): z.infer<typeof Note> => ({ id: n.id, title: n.titl
 export function registerNotes(app: App): void {
   const store = new Map<string, StoredNote>();
   const IdParams = z.object({ id: z.string().min(1) }).strict();
+  // Authenticates every notes route (the scaffold sets \`requireAuth: true\`).
+  // Handlers resolve the tenant again to scope each read and write.
+  const requireTenant = markAuthHook({
+    preBody(ctx) {
+      tenantOf(ctx.request);
+    },
+  });
 
   app.post(
     "/notes",
     {
       operationId: "createNote",
+      hooks: requireTenant,
       tags: ["Notes"],
       request: { body: z.object({ title: z.string().min(1).max(200) }).strict() },
       responses: { 201: { description: "Created", body: Note }, 401: { description: "Unauthorized" } },
@@ -101,6 +109,7 @@ export function registerNotes(app: App): void {
     "/notes",
     {
       operationId: "listNotes",
+      hooks: requireTenant,
       tags: ["Notes"],
       responses: {
         200: { description: "The caller's notes", body: z.object({ items: z.array(Note) }).strict() },
@@ -118,6 +127,7 @@ export function registerNotes(app: App): void {
     "/notes/:id",
     {
       operationId: "getNote",
+      hooks: requireTenant,
       tags: ["Notes"],
       request: { params: IdParams },
       responses: { 200: { description: "Found", body: Note }, 401: { description: "Unauthorized" }, 404: { description: "Not found" } },
@@ -135,6 +145,7 @@ export function registerNotes(app: App): void {
     "/notes/:id",
     {
       operationId: "deleteNote",
+      hooks: requireTenant,
       tags: ["Notes"],
       request: { params: IdParams },
       responses: { 204: { description: "Deleted" }, 401: { description: "Unauthorized" }, 404: { description: "Not found" } },
@@ -260,8 +271,8 @@ export const task: EvalTask = {
         await replaceOnce(
           ws,
           "src/notes/routes.ts",
-          "import { NotFoundError, UnauthorizedError, type App }",
-          "import { ForbiddenError, NotFoundError, UnauthorizedError, type App }",
+          "import { markAuthHook, NotFoundError, UnauthorizedError, type App }",
+          "import { ForbiddenError, markAuthHook, NotFoundError, UnauthorizedError, type App }",
         );
       },
     },

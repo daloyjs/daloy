@@ -100,7 +100,7 @@ This page lists everything that ships in `@daloyjs/core` and `create-daloy`, cur
 - Router captures never bind encoded traversal (`..%2F`, `..%5C`) or control characters, an encoded `/` in a capture is a `404` unless the route sets `allowEncodedSlash: true`, and `except()` matches the exact route the router dispatches to (trailing slashes included).
 - Request-smuggling defense: duplicate `Host`, `Content-Length`, and `Transfer-Encoding` headers are rejected.
 - `allowedHosts` refuses unknown `Host` values with `400` before routing (DNS rebinding); `serve()` on Node, Bun and Deno defaults to `localhost`, `*.localhost` and IP literals in development.
-- Opt-in `requireAuth: true` refuses, at registration, any route with no authentication hook unless it is marked `public: true`.
+- Opt-in `requireAuth: true` refuses, at registration, any route with no authentication hook unless it is marked `public: true`. Every `create-daloy` template turns it on, with the sample routes marked `public: true`.
 - `Server` and `X-Powered-By` headers stripped by default. Opt-in `poweredBy: true` advertises a versionless `X-Powered-By: DaloyJS` (stamped after the strip pass and after `onSend`, validated at boot) so profilers such as Wappalyzer can detect the framework; see [technology detection](/docs/security/technology-detection).
 - Structured-log redaction defaults for authorization, cookie, password, token, and JWT-shaped values.
 - `secureHeaders()` auto-applied; user-installed instances automatically replace the auto one.

@@ -304,6 +304,11 @@ Aim for complete happy- and unhappy-path test coverage of the routes you add.
   token-bearing fields.
 - Validate secrets from `process.env` (or `Bun.env`) through a Zod schema
   at boot. Fail fast on missing config.
+- `requireAuth: true` on `new App({...})` refuses to register a route that
+  nothing authenticates. When registration fails, register an auth hook
+  before the route, or set `public: true` on it if the user wants it open.
+  Never remove `requireAuth`, and never add `public: true` only to get past
+  the error.
 - For auth, verify JWT signatures against an allowlist of keys, never
   trust the `alg` header, always check `exp` / `nbf`.
 - Authentication and scopes are not resource authorization. For every route

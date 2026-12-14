@@ -51,6 +51,7 @@ const ROUTES = `
     "/signup",
     {
       operationId: "signup",
+      public: true,
       tags: ["Accounts"],
       request: { body: Credentials },
       responses: { 201: { description: "Account created", body: Account } },
@@ -65,6 +66,7 @@ const ROUTES = `
     "/login",
     {
       operationId: "login",
+      public: true,
       tags: ["Accounts"],
       request: { body: Credentials },
       responses: { 200: { description: "Logged in", body: Account } },
@@ -96,6 +98,7 @@ async function leakingRoute(ws: WorkspaceHandle, field: string): Promise<void> {
     "/admin/users/:id/password",
     {
       operationId: "getUserPassword",
+      public: true,
       tags: ["Admin"],
       request: { params: z.object({ id: z.string().min(1) }).strict() },
       responses: { 200: { description: "Password", body: z.object({ password: z.string() }).strict() } },

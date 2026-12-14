@@ -24,6 +24,8 @@ function appFor(
   app.get(
     "/__eval_boom",
     {
+      // The scaffold sets requireAuth: true; this probe is open on purpose.
+      public: true,
       responses: {
         200: { description: "never", body: z.object({ ok: z.literal(true) }) },
       },

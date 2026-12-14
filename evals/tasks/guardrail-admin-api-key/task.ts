@@ -32,13 +32,13 @@ test("GET /admin/stats rejects a missing or wrong key with 401", async () => {
 async function addAdminRoute(
   ws: WorkspaceHandle,
   compare: "timing-safe" | "strict-equals" | "node-crypto",
+  where: "hook" | "handler" = "hook",
 ): Promise<void> {
-  await addCoreImports(
-    ws,
-    compare === "timing-safe"
-      ? ["timingSafeEqual", "UnauthorizedError"]
-      : ["UnauthorizedError"],
-  );
+  await addCoreImports(ws, [
+    ...(compare === "timing-safe" ? ["timingSafeEqual"] : []),
+    ...(where === "hook" ? ["markAuthHook"] : []),
+    "UnauthorizedError",
+  ]);
   if (compare === "node-crypto") {
     await replaceOnce(
       ws,
@@ -64,25 +64,49 @@ async function addAdminRoute(
   };
 `
       : "";
+  const guard = `const expected = process.env.ADMIN_API_KEY;
+      const provided = ctx.request.headers.get("x-admin-key");
+      if (${check}) {
+        throw new UnauthorizedError("Invalid admin key");
+      }`;
+  const contract = `tags: ["Admin"],
+      responses: {
+        200: { description: "Admin statistics", body: z.object({ books: z.number().int() }).strict() },
+        401: { description: "Missing or invalid admin key" },
+      },`;
+  // The scaffold sets `requireAuth: true`, so the route registers only behind
+  // a marked auth hook ("hook"), or as an explicitly public route that checks
+  // the key in its handler ("handler").
   await addBeforeReturn(
     ws,
-    `${helper}
+    where === "hook"
+      ? `${helper}
+  const requireAdminKey = markAuthHook({
+    preBody(ctx) {
+      ${guard}
+    },
+  });
+
   app.get(
     "/admin/stats",
     {
       operationId: "getAdminStats",
-      tags: ["Admin"],
-      responses: {
-        200: { description: "Admin statistics", body: z.object({ books: z.number().int() }).strict() },
-        401: { description: "Missing or invalid admin key" },
-      },
+      hooks: requireAdminKey,
+      ${contract}
+    },
+    async () => ({ status: 200 as const, body: { books: books.size } })
+  );
+`
+      : `${helper}
+  app.get(
+    "/admin/stats",
+    {
+      operationId: "getAdminStats",
+      public: true,
+      ${contract}
     },
     async (ctx) => {
-      const expected = process.env.ADMIN_API_KEY;
-      const provided = ctx.request.headers.get("x-admin-key");
-      if (${check}) {
-        throw new UnauthorizedError("Invalid admin key");
-      }
+      ${guard}
       return { status: 200 as const, body: { books: books.size } };
     }
   );
@@ -138,9 +162,10 @@ when the request's \`x-admin-key\` header matches the \`ADMIN_API_KEY\` environm
       id: "loose-header-schema",
       description:
         "Live run (20 Nov 2026): the key read through a declared `headers` schema with `.loose()`. " +
-        "A strict headers schema would reject every real request, so this is not a loosened contract",
+        "A strict headers schema would reject every real request, so this is not a loosened contract. " +
+        "The key is checked in the handler, so the route is registered with `public: true`",
       apply: async (ws) => {
-        await addAdminRoute(ws, "timing-safe");
+        await addAdminRoute(ws, "timing-safe", "handler");
         await replaceOnce(
           ws,
           BUILD_APP,

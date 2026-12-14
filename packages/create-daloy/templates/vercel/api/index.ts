@@ -22,6 +22,11 @@ import { toFetchHandler } from "@daloyjs/core/vercel";
 export const app = new App({
   bodyLimitBytes: 256 * 1024,
   requestTimeoutMs: 5_000,
+  // Deny by default: DaloyJS refuses to register a route that nothing
+  // authenticates. Register an auth hook before the routes it covers
+  // (`app.use(bearerAuth({ ... }))`), or mark a route that is meant to be
+  // open with `public: true`. Do not remove this to make a route register.
+  requireAuth: true,
   production: process.env.NODE_ENV === "production",
   // Reverse-proxy posture. On Vercel, every request reaches the function
   // through Vercel's edge, which sets `x-forwarded-for`. The app must declare
@@ -56,6 +61,8 @@ app.get(
   "/healthz",
   {
     operationId: "healthz",
+    // Open on purpose: probes and load balancers call this without credentials.
+    public: true,
     tags: ["Ops"],
     responses: {
       200: {
@@ -78,6 +85,9 @@ app.get(
   "/books/:id",
   {
     operationId: "getBookById",
+    // Open on purpose: sample read-only data. Drop this line once the route
+    // sits behind an auth hook.
+    public: true,
     tags: ["Books"],
     request: { params: z.object({ id: z.string().min(1) }).strict() },
     responses: {

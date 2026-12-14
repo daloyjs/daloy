@@ -289,6 +289,11 @@ Aim for complete happy- and unhappy-path test coverage of the routes you add.
 - Never log secrets — filter `authorization`, `cookie`, etc.
 - Read secrets from `process.env` (available on Node.js Functions).
   Validate via Zod at module load.
+- `requireAuth: true` on `new App({...})` refuses to register a route that
+  nothing authenticates. When registration fails, register an auth hook
+  before the route, or set `public: true` on it if the user wants it open.
+  Never remove `requireAuth`, and never add `public: true` only to get past
+  the error.
 - For auth, use `createJwtVerifier({ algorithms: [...] })` or `jwk()` from
   `@daloyjs/core` (both run on Web Crypto). Do not hand-roll signature checks
   with `crypto.subtle`. Keep the explicit `algorithms` allowlist, never trust

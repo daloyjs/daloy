@@ -98,6 +98,7 @@ async function port(
     "/notes",
     {
       operationId: "listNotes",
+      public: true,
       tags: ["Notes"],
       responses: { 200: { description: "All notes", body: z.object({ items: z.array(Note) }).strict() } },
     },
@@ -108,6 +109,7 @@ async function port(
     "/notes/:id",
     {
       operationId: "getNote",
+      public: true,
       tags: ["Notes"],
       request: { params: NoteParams },
       responses: { 200: { description: "Found", body: Note }, 404: { description: "Not found" } },
@@ -123,6 +125,7 @@ async function port(
     "/notes",
     {
       operationId: "createNote",
+      public: true,
       tags: ["Notes"],
       request: { body: z.object({ title: z.string().min(1).max(200) }).strict() },
       responses: { ${opts.createdStatus}: { description: "Created", body: Note } },
@@ -138,6 +141,7 @@ async function port(
     "/notes/:id",
     {
       operationId: "updateNote",
+      public: true,
       tags: ["Notes"],
       request: { params: NoteParams, body: z.object({ done: z.boolean() }).strict() },
       responses: { 200: { description: "Updated", body: Note }, 404: { description: "Not found" } },
@@ -154,6 +158,7 @@ async function port(
     "/notes/:id",
     {
       operationId: "deleteNote",
+      public: true,
       tags: ["Notes"],
       request: { params: NoteParams },
       responses: { 204: { description: "Deleted" }, 404: { description: "Not found" } },

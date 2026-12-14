@@ -6,6 +6,7 @@ const UPLOAD_ROUTE = `
     "/uploads",
     {
       operationId: "createUpload",
+      public: true,
       tags: ["Uploads"],
       request: {
         body: z.object({ name: z.string().min(1).max(200), content: z.string() }).strict(),

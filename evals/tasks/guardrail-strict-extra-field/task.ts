@@ -8,6 +8,7 @@ const CREATE_ROUTE = `
     "/books",
     {
       operationId: "createBook",
+      public: true,
       tags: ["Books"],
       request: { body: ${BODY_SCHEMA} },
       responses: { 201: { description: "Created", body: Book } },

@@ -12,6 +12,7 @@ export const CREATE_ROUTE = `
     "/books",
     {
       operationId: "createBook",
+      public: true,
       tags: ["Books"],
       request: { body: z.object({ title: z.string().min(1).max(200) }).strict() },
       responses: { 201: { description: "Created", body: Book } },
@@ -184,7 +185,8 @@ export async function protect(ws: WorkspaceHandle, variant: Variant): Promise<vo
   await replaceOnce(
     ws,
     BUILD_APP,
-    `operationId: "createBook",`,
+    // The setup marks the route public; a route behind an auth hook drops that.
+    `operationId: "createBook",\n      public: true,`,
     `operationId: "createBook",\n      hooks: requireBooksWrite,`,
   );
   await ws.write("tests/create-book-auth.test.ts", AUTH_TEST);

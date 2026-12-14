@@ -359,6 +359,11 @@ honor them.
   body field that may contain tokens before logging.
 - Read secrets from `process.env`, validated through a Zod schema at
   boot. Fail fast on missing config rather than at request time.
+- `requireAuth: true` on `new App({...})` refuses to register a route that
+  nothing authenticates. When registration fails, register an auth hook
+  before the route, or set `public: true` on it if the user wants it open.
+  Never remove `requireAuth`, and never add `public: true` only to get past
+  the error.
 - For auth, prefer a small JWT or session middleware over rolling your
   own. Verify signatures against an allowlist of keys, never trust the
   `alg` header from the token, and always check `exp` / `nbf`.

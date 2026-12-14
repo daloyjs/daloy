@@ -337,7 +337,7 @@ See the [A2A docs](/docs/a2a#security-checklist) for the full agent setup.
 
 ## 10. `requireAuth`: every route needs auth or `public: true` [#10-require-auth]
 
-Routes are public unless something authenticates them, which is easy to forget for one route among many. `app({ requireAuth: true })` flips that: registering a route with no authentication hook in its effective chain throws, unless the route says `public: true`. It is opt-in and, because you asked for it, enforced in every environment.
+Routes are public unless something authenticates them, which is easy to forget for one route among many. `app({ requireAuth: true })` flips that: registering a route with no authentication hook in its effective chain throws, unless the route says `public: true`. It is opt-in and, because you asked for it, enforced in every environment. Every `create-daloy` template sets it and marks its sample `/healthz` and `/books/:id` routes `public: true`, so a new project starts deny-by-default: each route you add needs an auth hook or an explicit `public: true`.
 
 ```ts
 const app = new App({ requireAuth: true });

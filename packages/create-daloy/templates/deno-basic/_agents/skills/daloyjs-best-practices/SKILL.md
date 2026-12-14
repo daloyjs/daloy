@@ -303,6 +303,11 @@ Aim for complete happy- and unhappy-path test coverage of the routes you add.
 - Never log secrets — filter `authorization`, `cookie`, etc.
 - Validate env via Zod at boot (build the object from explicit `Deno.env.get("NAME")` calls; `Deno.env.toObject()` needs unscoped `--allow-env` and fails under the Dockerfile's allowlist). Fail fast on
   missing config.
+- `requireAuth: true` on `new App({...})` refuses to register a route that
+  nothing authenticates. When registration fails, register an auth hook
+  before the route, or set `public: true` on it if the user wants it open.
+  Never remove `requireAuth`, and never add `public: true` only to get past
+  the error.
 - For auth, verify JWT signatures against an allowlist of keys, never
   trust the `alg` header, always check `exp` / `nbf`.
 - Authentication and scopes are not resource authorization. For every route

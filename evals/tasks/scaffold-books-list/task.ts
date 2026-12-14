@@ -35,6 +35,7 @@ async function addList(
     "/books",
     {
       operationId: "listBooks",
+      public: true,
       tags: ["Books"],
       request: { query: z.object({ limit: ${limit} }).strict() },
       responses: { 200: { description: "Books", body: z.object({ items: z.array(Book) }).strict() } },

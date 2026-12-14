@@ -233,6 +233,44 @@ test("templates never pass an explicit `production: false` for an unset NODE_ENV
   }
 });
 
+test("every template is deny-by-default: requireAuth is on and the sample routes are marked public", async () => {
+  const entries = {
+    "node-basic": "src/build-app.ts",
+    "bun-basic": "src/build-app.ts",
+    "deno-basic": "src/build-app.ts",
+    "cloudflare-worker": "src/index.ts",
+    vercel: "api/index.ts",
+  };
+  for (const [template, entry] of Object.entries(entries)) {
+    const source = await readFile(path.join(pkgRoot, "templates", template, entry), "utf8");
+    assert.match(source, /^\s*requireAuth:\s*true,/m, `${template} must set requireAuth: true`);
+    // Unhappy path: the switch must never ship turned off or commented out.
+    assert.doesNotMatch(source, /requireAuth:\s*false/, `${template} must not disable requireAuth`);
+    assert.doesNotMatch(source, /\/\/\s*requireAuth:/, `${template} must not comment requireAuth out`);
+    // Each sample route opts out explicitly, right next to its operationId,
+    // so an open route is always a visible decision.
+    for (const operationId of ["healthz", "getBookById"]) {
+      assert.match(
+        source,
+        new RegExp(`operationId: "${operationId}",\\n(\\s*//[^\\n]*\\n)+\\s*public: true,`),
+        `${template} ${operationId} must be marked public: true`
+      );
+    }
+    assert.equal(
+      source.match(/^\s*public:\s*true,$/gm).length,
+      2,
+      `${template} must not mark any other route public`
+    );
+    const agents = await readFile(path.join(pkgRoot, "templates", template, "AGENTS.md"), "utf8");
+    assert.match(agents, /Keep `requireAuth: true`/, `${template} AGENTS.md must keep the requireAuth tripwire`);
+    const skill = await readFile(
+      path.join(pkgRoot, "templates", template, "_agents/skills/daloyjs-best-practices/SKILL.md"),
+      "utf8"
+    );
+    assert.match(skill, /Never remove `requireAuth`/, `${template} skill must explain the requireAuth refusal`);
+  }
+});
+
 test("node-basic separates buildApp() from server boot so codegen has no side effects", async () => {
   const buildApp = await readFile(
     path.join(pkgRoot, "templates/node-basic/src/build-app.ts"),

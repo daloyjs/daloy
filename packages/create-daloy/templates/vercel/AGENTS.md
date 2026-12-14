@@ -59,7 +59,7 @@ AI agents tend to remove the checks that block them ([why](https://www.aikido.de
 
 - Keep `secureHeaders()`, `requestId()`, `rateLimit()`, `bodyLimitBytes`, and `requestTimeoutMs` (see core rule 5 on backing rate limits with a shared store).
 - Keep Zod `.strict()` on top-level request objects; do not switch to `.passthrough()`. Keep `responses[N].body` schemas tight; never widen to `z.any()` to let a privileged field escape.
-- Every protected route attaches auth `beforeHandle` and tests unauthenticated `401` plus wrong-scope `403`.
+- Keep `requireAuth: true`; `public: true` only if the user wants a route open. Auth routes test `401` and `403`.
 - Keep `fetchGuard()` on outbound fetches, `isForbiddenObjectKey` checks, and exact `except()` paths.
 - JWT verifiers keep an explicit `algorithms` allowlist; never trust the token's `alg` header, never allow `none`, always check `exp` / `nbf`.
 - Credential / HMAC comparisons use constant-time comparison, never `===`. Throw typed errors so problem+json redacts in prod.

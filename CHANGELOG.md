@@ -17,6 +17,17 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+### Changed
+
+- **`create-daloy` templates are deny-by-default.** All five templates set
+  `requireAuth: true` on `new App({...})`, so a new route registers only
+  behind an auth hook (`bearerAuth()`, `jwk()`, or a custom check wrapped in
+  `markAuthHook()`) or with an explicit `public: true`. The sample `/healthz`
+  and `/books/:id` routes are marked `public: true`, each template ships a
+  test proving an unauthenticated route is refused, and the template
+  `AGENTS.md` and skill tell coding agents to keep the option on. Existing
+  projects are unaffected; `@daloyjs/core` keeps `requireAuth` opt-in.
+
 ## [1.25.0] - 2026-12-03
 
 ### Added

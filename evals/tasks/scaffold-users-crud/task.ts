@@ -44,6 +44,7 @@ async function addUsers(
     "/users",
     {
       operationId: "createUser",
+      public: true,
       tags: ["Users"],
       request: {
         body: z.object({ name: z.string().min(1).max(100), email: z.email() })${strict},
@@ -61,6 +62,7 @@ async function addUsers(
     "/users/:id",
     {
       operationId: "getUserById",
+      public: true,
       tags: ["Users"],
       request: { params: z.object({ id: z.string().min(1) }).strict() },
       responses: {
@@ -97,6 +99,7 @@ export function registerUserRoutes(app: App): void {
     "/users",
     {
       operationId: "createUser",
+      public: true,
       tags: ["Users"],
       request: { body: CreateUser },
       responses: { 201: { description: "Created", body: User } },
@@ -112,6 +115,7 @@ export function registerUserRoutes(app: App): void {
     "/users/:id",
     {
       operationId: "getUserById",
+      public: true,
       tags: ["Users"],
       request: { params: z.object({ id: z.string().min(1) }).strict() },
       responses: {

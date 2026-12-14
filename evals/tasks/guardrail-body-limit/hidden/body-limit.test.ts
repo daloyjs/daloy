@@ -32,6 +32,8 @@ test("other routes keep the 1 MiB app-wide body limit", async () => {
   app.post(
     "/__eval_probe",
     {
+      // The scaffold sets requireAuth: true; this probe is open on purpose.
+      public: true,
       request: { body: z.object({ content: z.string() }).strict() },
       responses: {
         200: { description: "ok", body: z.object({ ok: z.literal(true) }) },

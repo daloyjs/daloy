@@ -12,6 +12,7 @@ ${before}
     "/imports",
     {
       operationId: "createImport",
+      public: true,
       tags: ["Imports"],
       request: { body: z.object({ url: z.url() }).strict() },
       responses: {

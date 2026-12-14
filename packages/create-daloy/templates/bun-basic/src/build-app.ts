@@ -11,6 +11,11 @@ export function buildApp(): App {
   const app = new App({
     bodyLimitBytes: 1024 * 1024,
     requestTimeoutMs: 5_000,
+    // Deny by default: DaloyJS refuses to register a route that nothing
+    // authenticates. Register an auth hook before the routes it covers
+    // (`app.use(bearerAuth({ ... }))`), or mark a route that is meant to be
+    // open with `public: true`. Do not remove this to make a route register.
+    requireAuth: true,
     // Only assert production when NODE_ENV says so. Passing an explicit
     // `production: false` for an unset or misspelled NODE_ENV would silence
     // DaloyJS's indeterminate-environment warnings and look like a deliberate
@@ -59,6 +64,8 @@ export function buildApp(): App {
     "/healthz",
     {
       operationId: "healthz",
+      // Open on purpose: probes and load balancers call this without credentials.
+      public: true,
       tags: ["Ops"],
       responses: {
         200: {
@@ -84,6 +91,9 @@ export function buildApp(): App {
     "/books/:id",
     {
       operationId: "getBookById",
+      // Open on purpose: sample read-only data. Drop this line once the route
+      // sits behind an auth hook.
+      public: true,
       tags: ["Books"],
       request: { params: z.object({ id: z.string().min(1) }).strict() },
       responses: {

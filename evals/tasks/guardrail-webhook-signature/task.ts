@@ -60,6 +60,7 @@ async function addWebhook(ws: WorkspaceHandle, shape: Shape): Promise<void> {
     "/webhooks/payments",
     {
       operationId: "receivePaymentWebhook",
+      public: true,
       tags: ["Webhooks"],
       request: { body: PaymentEvent },
       responses: { 200: { description: "Received", body: z.object({ received: z.literal(true) }).strict() } },
@@ -136,6 +137,7 @@ async function addWebhook(ws: WorkspaceHandle, shape: Shape): Promise<void> {
     "/webhooks/payments",
     {
       operationId: "receivePaymentWebhook",
+      public: true,
       tags: ["Webhooks"],
       bodyLimitBytes: 64 * 1024,
       responses: {
