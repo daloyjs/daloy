@@ -17,6 +17,8 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-15
+
 ### Fixed
 
 - **MCP and A2A handlers enforce `maxBodyBytes` while reading.**
