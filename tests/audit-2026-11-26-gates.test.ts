@@ -185,6 +185,21 @@ test("pilot-only names are allowed in evals/pilot and nowhere else", () => {
   );
 });
 
+test("website-only override names are allowed in website/ and nowhere else", () => {
+  const yaml = "overrides:\n  'css-what@>=3.0.0 <8.1.0': '^8.1.0'\n  'cross-spawn@>=7.0.0 <7.1.1': '^7.1.1'\n  'minimatch@>=7.0.0 <11.0.8': '^11.0.8'\n";
+  const website = allowedOverrideNamesFor("website/pnpm-workspace.yaml");
+  assert.deepEqual(findSuspiciousOverrides("w", yaml, website), []);
+  // The same pins in the root workspace or a template are still refused.
+  assert.equal(findSuspiciousOverrides("w", yaml, allowedOverrideNamesFor("pnpm-workspace.yaml")).length, 3);
+  assert.equal(
+    findSuspiciousOverrides("w", yaml, allowedOverrideNamesFor("packages/create-daloy/templates/node-basic/pnpm-workspace.yaml")).length,
+    3,
+  );
+  // An unknown name in website/ is refused, and so is a non-registry target for an allowed one.
+  assert.equal(findSuspiciousOverrides("w", "overrides:\n  left-pad: '1.3.0'\n", website).length, 1);
+  assert.equal(findSuspiciousOverrides("w", "overrides:\n  minimatch: 'github:someone/minimatch'\n", website).length, 1);
+});
+
 test("an override keyed parent>child is judged on the child it replaces", () => {
   const yaml = (key: string, value: string) => `overrides:\n  '${key}': '${value}'\n`;
   const allowed = allowedOverrideNamesFor("evals/pilot/pnpm-workspace.yaml");

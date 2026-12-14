@@ -263,6 +263,17 @@ export const PILOT_ONLY_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Override names allowed only in `website/pnpm-workspace.yaml`: patched
+ * versions of transitive packages the docs site's build tooling pulls in
+ * (`css-what` via linkedom, `cross-spawn` and `minimatch` via the shadcn CLI).
+ */
+export const WEBSITE_ONLY_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
+  "cross-spawn",
+  "css-what",
+  "minimatch",
+]);
+
+/**
  * The override allowlist for one scanned workspace file.
  *
  * @param rel - Workspace file path relative to the repo root.
@@ -271,6 +282,8 @@ export const PILOT_ONLY_OVERRIDE_NAMES: ReadonlySet<string> = new Set([
 export function allowedOverrideNamesFor(rel: string): ReadonlySet<string> {
   if (rel.startsWith("evals/pilot/"))
     return new Set([...ALLOWED_OVERRIDE_NAMES, ...PILOT_ONLY_OVERRIDE_NAMES]);
+  if (rel.startsWith("website/"))
+    return new Set([...ALLOWED_OVERRIDE_NAMES, ...WEBSITE_ONLY_OVERRIDE_NAMES]);
   return ALLOWED_OVERRIDE_NAMES;
 }
 
