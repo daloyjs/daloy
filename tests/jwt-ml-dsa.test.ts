@@ -484,3 +484,160 @@ test("[unhappy] jwk(): HS* stays refused next to ML-DSA", () => {
     /symmetric \(HS\*\) algorithms are refused/,
   );
 });
+
+// ---------------------------------------------------------------------------
+// Regressions from the 2026-12-14 adversarial pass
+// ---------------------------------------------------------------------------
+
+const B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/** Same bytes, different spelling: set an unused low bit of the final character. */
+function nonCanonical(value: string): string {
+  const last = B64URL.indexOf(value.at(-1)!);
+  return value.slice(0, -1) + B64URL[last | 1];
+}
+
+async function ecPair(): Promise<CryptoKeyPair> {
+  return (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+}
+
+async function mintEs256(key: CryptoKey, header: Record<string, unknown> = {}): Promise<string> {
+  const input = `${b64u(JSON.stringify({ alg: "ES256", typ: "JWT", ...header }))}.${b64u(
+    JSON.stringify({ sub: "user-1", exp: nowSeconds() + 300 }),
+  )}`;
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(input));
+  return `${input}.${b64u(new Uint8Array(sig))}`;
+}
+
+test("a classical JWK still verifies next to ML-DSA in the allowlist", async () => {
+  const ec = await ecPair();
+  const verifier = createJwtVerifier({
+    algorithms: ["ES256", "ML-DSA-65"],
+    key: () => crypto.subtle.exportKey("jwk", ec.publicKey),
+  });
+  const { payload } = await verifier.verify(await mintEs256(ec.privateKey));
+  assert.equal(payload.sub, "user-1");
+});
+
+test("[unhappy] a classical token against an AKP JWK is a JwtError, never a raw DOMException", async () => {
+  for (const alg of ["ES256", "RS256", "PS256", "EdDSA"] as const) {
+    for (const key of [shapedJwk("ML-DSA-65"), () => shapedJwk("ML-DSA-65")]) {
+      const verifier = createJwtVerifier({ algorithms: [alg, "ML-DSA-65"], key });
+      await assert.rejects(verifier.verify(unsignedToken(alg)), (err: Error & { code?: string }) => {
+        assert.equal(err.name, "JwtError", `${alg}: ${err.name}: ${err.message}`);
+        assert.equal(err.code, "invalid_key");
+        assert.ok(!err.message.includes("AAAA"), "message must not echo the JWK");
+        return true;
+      });
+    }
+  }
+});
+
+test("[unhappy] a signer given a JWK of another key type rejects with a JwtError", async () => {
+  const signer = createJwtSigner({
+    alg: "ES256",
+    key: shapedJwk("ML-DSA-65", { priv: "A".repeat(43) }),
+    maxLifetimeSeconds: 60,
+  });
+  await assert.rejects(signer.sign({ exp: nowSeconds() + 30 }), { name: "JwtError", code: "invalid_key" });
+});
+
+test("a signer given a private CryptoKey signs; [unhappy] a public one is a JwtError", async () => {
+  const ec = await ecPair();
+  const verifier = createJwtVerifier({ algorithms: ["ES256"], key: ec.publicKey });
+  const good = createJwtSigner({ alg: "ES256", key: ec.privateKey, maxLifetimeSeconds: 60 });
+  await verifier.verify(await good.sign({ exp: nowSeconds() + 30 }));
+  const bad = createJwtSigner({ alg: "ES256", key: ec.publicKey, maxLifetimeSeconds: 60 });
+  await assert.rejects(bad.sign({ exp: nowSeconds() + 30 }), { name: "JwtError", code: "invalid_key" });
+});
+
+test("[unhappy] ML-DSA refuses a non-canonical base64url pub before the importer sees it", async () => {
+  // "B" as the final character sets a bit the decoder would discard.
+  for (const alg of ["ML-DSA-44", "ML-DSA-65"] as const) {
+    const canonical = shapedJwk(alg);
+    const key = { ...canonical, pub: canonical.pub.slice(0, -1) + "B" };
+    let imports = 0;
+    const subtle = crypto.subtle as SubtleCrypto & { importKey: SubtleCrypto["importKey"] };
+    const original = subtle.importKey;
+    subtle.importKey = function (this: SubtleCrypto, ...args: Parameters<SubtleCrypto["importKey"]>) {
+      imports++;
+      return (original as (...a: unknown[]) => Promise<CryptoKey>).apply(this, args);
+    } as SubtleCrypto["importKey"];
+    try {
+      const verifier = createJwtVerifier({ algorithms: [alg], key });
+      await assert.rejects(verifier.verify(unsignedToken(alg)), { code: "invalid_key" });
+    } finally {
+      delete (subtle as unknown as Record<string, unknown>).importKey;
+    }
+    assert.equal(imports, 0, `${alg}: rejected before WebCrypto`);
+  }
+});
+
+test("ML-DSA: the canonical pub verifies; [unhappy] its non-canonical spelling does not", needsMlDsa, async () => {
+  for (const alg of ["ML-DSA-44", "ML-DSA-65"] as const) {
+    const pair = await genPair(alg);
+    const jwkPub = await publicJwk(pair);
+    const token = await mintRaw(alg, pair.privateKey);
+    await createJwtVerifier({ algorithms: [alg], key: jwkPub }).verify(token);
+    const respelled = { ...jwkPub, pub: nonCanonical(jwkPub.pub) };
+    assert.notEqual(respelled.pub, jwkPub.pub);
+    await assert.rejects(createJwtVerifier({ algorithms: [alg], key: respelled }).verify(token), {
+      code: "invalid_key",
+    });
+  }
+});
+
+test("[unhappy] ML-DSA signer refuses a non-canonical base64url seed", async () => {
+  // 43 characters, but the final one carries two bits beyond the 32 bytes.
+  const signer = createJwtSigner({
+    alg: "ML-DSA-65",
+    key: shapedJwk("ML-DSA-65", { priv: "A".repeat(42) + "B" }),
+    maxLifetimeSeconds: 60,
+  });
+  await assert.rejects(signer.sign({ exp: nowSeconds() + 30 }), { code: "invalid_key" });
+});
+
+test("a JWK with inherited members verifies; [unhappy] it never answers for another key from the cache", async () => {
+  const a = await ecPair();
+  const b = await ecPair();
+  const jwkA = await crypto.subtle.exportKey("jwk", a.publicKey);
+  const jwkB = await crypto.subtle.exportKey("jwk", b.publicKey);
+  const tokenA = await mintEs256(a.privateKey);
+  const tokenB = await mintEs256(b.privateKey);
+  // Every member inherited: the own-member view of both objects is empty.
+  let current: JsonWebKey = Object.create(jwkA) as JsonWebKey;
+  const verifier = createJwtVerifier({ algorithms: ["ES256"], key: () => current });
+  await verifier.verify(tokenA);
+  current = Object.create(jwkB) as JsonWebKey;
+  await assert.rejects(verifier.verify(tokenA), { code: "invalid_signature" });
+  await verifier.verify(tokenB);
+});
+
+test("ML-DSA: [unhappy] a same-kid key swap hidden in inherited or non-enumerable members is not served from the cache", needsMlDsa, async () => {
+  const a = await genPair("ML-DSA-65");
+  const b = await genPair("ML-DSA-65");
+  const jwkA = await publicJwk(a, "k1");
+  const jwkB = await publicJwk(b, "k1");
+  const tokenA = await mintRaw("ML-DSA-65", a.privateKey, { kid: "k1" });
+  const tokenB = await mintRaw("ML-DSA-65", b.privateKey, { kid: "k1" });
+  const hidden = (source: AkpJsonWebKey): AkpJsonWebKey => {
+    const key = { kty: "AKP", alg: "ML-DSA-65", kid: "k1" } as AkpJsonWebKey;
+    Object.defineProperty(key, "pub", { value: source.pub, enumerable: false });
+    return key;
+  };
+  const shapes: Array<(source: AkpJsonWebKey) => AkpJsonWebKey> = [
+    (source) => Object.create(source) as AkpJsonWebKey,
+    hidden,
+  ];
+  for (const shape of shapes) {
+    let current = shape(jwkA);
+    const verifier = createJwtVerifier({ algorithms: ["ML-DSA-65"], key: () => current });
+    await verifier.verify(tokenA);
+    current = shape(jwkB);
+    await assert.rejects(verifier.verify(tokenA), { code: "invalid_signature" });
+    await verifier.verify(tokenB);
+  }
+});

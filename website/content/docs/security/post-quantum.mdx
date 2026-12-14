@@ -133,15 +133,16 @@ On a runtime without ML-DSA the verifier rejects the token with `unsupported_alg
 
 - The token's `alg` must be in the allowlist. `ML-DSA-65` in the list does not accept `ML-DSA-44` or `ML-DSA-87`.
 - The JWK must be `kty: "AKP"` and its `alg` must equal the token's algorithm. RFC 9964 makes `alg` mandatory on these keys, and the `AKP` key type is shared with other algorithms, so this is what ties a key to ML-DSA and to one parameter set.
-- `pub` must have the exact length for the parameter set, so a key relabelled as a different set is refused before it is used.
+- `pub` must be canonical, unpadded base64url of the exact length for the parameter set, so a key relabelled as a different set is refused before it is used and each key has exactly one accepted spelling.
 - A verification key must not carry `priv`. A JWKS that publishes a private seed is rejected instead of quietly used.
+- A classical token (`ES256`, `EdDSA`, ...) that selects an `AKP` key, or an ML-DSA token that selects a classical key, is rejected with `invalid_key`. This is always a `JwtError`, never a raw WebCrypto `DOMException`, so code that maps `JwtError` to `401` does not answer `500`.
 - `HS*` next to a JWK source is still refused at construction, and `alg: "none"` is still refused everywhere.
 
 | Code | Meaning |
 | --- | --- |
 | `alg_not_allowed` | The token's algorithm is not in the allowlist |
 | `key_algorithm_mismatch` | The key's `alg` is missing or names a different algorithm |
-| `invalid_key` | Not an `AKP` key, wrong `pub` length, a `priv` on a verification key, or the runtime refused it |
+| `invalid_key` | Not an `AKP` key, a `pub` of the wrong length or not canonical base64url, a `priv` on a verification key, a key of another type than the token's algorithm, or the runtime refused it |
 | `unsupported_alg` | The runtime's WebCrypto has no ML-DSA |
 | `invalid_signature` | The signature does not verify |
 

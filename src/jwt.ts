@@ -520,8 +520,20 @@ function algParams(alg: JwtAlgorithm): {
   }
 }
 
+/**
+ * True for a canonical, unpadded base64url string of exactly `length`
+ * characters. Canonical means the unused low bits of the final character are
+ * zero, so each byte string has exactly one accepted spelling.
+ */
 function isB64urlOfLength(value: unknown, length: number): boolean {
-  return typeof value === "string" && value.length === length && /^[A-Za-z0-9_-]+$/.test(value);
+  if (typeof value !== "string" || value.length !== length || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    return false;
+  }
+  const rem = length % 4;
+  if (rem === 0) return true;
+  if (rem === 1) return false;
+  const last = B64URL_ALPHABET.indexOf(value[length - 1]!);
+  return (last & (rem === 2 ? 0x0f : 0x03)) === 0;
 }
 
 /**
@@ -529,9 +541,10 @@ function isB64urlOfLength(value: unknown, length: number): boolean {
  * outcome does not depend on how strict a given runtime's importer is.
  * `kty` must be `"AKP"`; `alg` is required and must equal the JWT algorithm
  * (the AKP key type is shared by other algorithms, so this is what binds the
- * key to ML-DSA and to one parameter set); `pub` must have the exact length
- * for that set; a verification key must not carry `priv`; a signing key's
- * `priv` must be the 32-byte seed. Messages never echo JWK values.
+ * key to ML-DSA and to one parameter set); `pub` must be canonical base64url
+ * of the exact length for that set; a verification key must not carry `priv`;
+ * a signing key's `priv` must be the canonical base64url 32-byte seed.
+ * Messages never echo JWK values.
  * @throws JwtError (`invalid_key` or `key_algorithm_mismatch`).
  * @internal
  */
@@ -651,7 +664,18 @@ async function importKey(
             : params.name === "RSASSA-PKCS1-v1_5"
               ? { name: "RSASSA-PKCS1-v1_5", hash: params.hash! }
               : { name: "Ed25519" };
-    const imported = await c.subtle.importKey("jwk", material, importAlgorithm, false, [usage]);
+    let imported: CryptoKey;
+    try {
+      imported = await c.subtle.importKey("jwk", material, importAlgorithm, false, [usage]);
+    } catch {
+      // A JWK of another key type (an RFC 9964 "AKP" key selected by an ES256
+      // token, an RSA key by an EdDSA token) makes WebCrypto throw a raw
+      // DOMException. Report it as a JwtError that never echoes JWK values.
+      throw new JwtError(
+        "invalid_key",
+        `jwt(): the runtime refused the JWK for ${alg}; its key type, curve or usage does not fit the algorithm.`,
+      );
+    }
     assertKeyPolicy(alg, imported);
     return imported;
   }
@@ -668,12 +692,18 @@ const MAX_JWK_CACHE_ID_LENGTH = 16_384;
  * JWK member (sorted keys), so any difference that could change the import
  * result (key material, `key_ops`, `use`, `alg`, `ext`) yields a new id.
  * Returns `undefined`, meaning "do not cache", for members that are not
- * strings, booleans, or string arrays, or for oversized keys.
+ * strings, booleans, or string arrays, for oversized keys, and for objects
+ * that are not plain (a class instance or `Object.create(jwk)`): WebCrypto
+ * reads inherited members too, so an id built from own members alone would
+ * be shared by different keys. Non-enumerable own members are part of the id
+ * for the same reason.
  */
 function jwkMaterialCacheId(alg: JwtAlgorithm, jwk: JsonWebKey): string | undefined {
+  const proto: unknown = Object.getPrototypeOf(jwk);
+  if (proto !== Object.prototype && proto !== null) return undefined;
   const record = jwk as Record<string, unknown>;
   const entries: [string, unknown][] = [];
-  for (const name of Object.keys(record).sort()) {
+  for (const name of Object.getOwnPropertyNames(record).sort()) {
     const value = record[name];
     if (value === undefined) continue;
     const ok =
@@ -758,7 +788,9 @@ function buildSignAlgorithm(alg: JwtAlgorithm): AlgorithmIdentifier | RsaPssPara
  * @throws {JwtError} for `alg: "none"`, unknown algorithms, weak keys, a
  *   missing/invalid `maxLifetimeSeconds`, or `acknowledgeNoExp` in production.
  *   `sign()` also rejects imported keys that violate algorithm or strength policy,
- *   and rejects with `unsupported_alg` when the runtime's WebCrypto has no ML-DSA.
+ *   rejects with `unsupported_alg` when the runtime's WebCrypto has no ML-DSA, and
+ *   with `invalid_key` (never a raw `DOMException`) for a JWK or CryptoKey the
+ *   runtime cannot sign with.
  * @since 0.21.0
  */
 export function createJwtSigner(opts: JwtSignerOptions): {
@@ -882,13 +914,16 @@ export function createJwtSigner(opts: JwtSignerOptions): {
       const headerB64 = b64urlEncode(ENC.encode(JSON.stringify(header)));
       const payloadB64 = b64urlEncode(ENC.encode(JSON.stringify(payload)));
       const signingInput = `${headerB64}.${payloadB64}`;
-      const sig = new Uint8Array(
-        await getCrypto().subtle.sign(
-          buildSignAlgorithm(r.alg),
-          r.key,
-          ENC.encode(signingInput) as BufferSource
-        )
-      );
+      const subtle = getCrypto().subtle;
+      let sig: Uint8Array;
+      try {
+        sig = new Uint8Array(
+          await subtle.sign(buildSignAlgorithm(r.alg), r.key, ENC.encode(signingInput) as BufferSource)
+        );
+      } catch {
+        // e.g. a public or verify-only CryptoKey handed to the signer.
+        throw new JwtError("invalid_key", `jwt().sign(): the runtime could not sign with this ${r.alg} key.`);
+      }
       return `${signingInput}.${b64urlEncode(sig)}`;
     },
   };
@@ -930,10 +965,13 @@ function normalizeStringSet(value: string | string[] | undefined): ReadonlySet<s
  * JWKs returned by a `key` resolver are imported once and cached per verifier
  * (bounded LRU, 64 entries) under their algorithm plus full JWK content, so a
  * cached key is reused only when the resolver returns identical material;
- * a rotated key under the same `kid` is always re-imported.
+ * a rotated key under the same `kid` is always re-imported. Only plain
+ * objects are cached; a class instance or an object with inherited JWK
+ * members is imported on every call.
  * ML-DSA (`ML-DSA-44` / `-65` / `-87`) is accepted only when listed in
  * `algorithms`; its JWKs must be RFC 9964 "AKP" keys whose `alg` equals the
- * token's algorithm, with a `pub` of the exact length for that parameter set.
+ * token's algorithm, with a canonical base64url `pub` of the exact length for
+ * that parameter set.
  *
  * @param opts - Allowlist, key source, and claim checks; see {@link JwtVerifierOptions}.
  * @returns An object whose `verify(token)` resolves to the decoded
@@ -942,8 +980,10 @@ function normalizeStringSet(value: string | string[] | undefined): ReadonlySet<s
  *   in the allowlist, weak HS* secrets, HS* mixed with a JWK source, or (in
  *   production, per `env` or `NODE_ENV`) no `audience` without
  *   `allowAnyAudience: true`. `verify()` also rejects imported keys that
- *   violate algorithm or strength policy, and rejects with `unsupported_alg`
- *   when an ML-DSA key is needed but the runtime's WebCrypto has no ML-DSA.
+ *   violate algorithm or strength policy, rejects with `unsupported_alg`
+ *   when an ML-DSA key is needed but the runtime's WebCrypto has no ML-DSA,
+ *   and with `invalid_key` (never a raw `DOMException`) when a JWK's key
+ *   type does not fit the token's algorithm.
  * @since 0.21.0
  */
 export function createJwtVerifier(opts: JwtVerifierOptions): {

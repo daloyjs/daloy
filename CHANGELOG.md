@@ -17,6 +17,17 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+### Fixed
+
+- **JWT key handling after an adversarial pass on the ML-DSA code.** A JWK
+  whose key type does not fit the algorithm, and `sign()` given a public or
+  verify-only `CryptoKey`, now reject with `JwtError` `invalid_key` instead
+  of a raw WebCrypto error. AKP `pub` and seed values must be canonical
+  base64url, so a key has one accepted spelling. The resolver JWK import
+  cache no longer lets two keys that differ only in inherited or
+  non-enumerable members share an entry, which had let a token from the old
+  key keep verifying after a same-`kid` rotation.
+
 ### Changed
 
 - **`create-daloy` templates are deny-by-default.** All five templates set
