@@ -17,6 +17,21 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+### Added
+
+- **Node adapter: `serve({ bufferedBodyBudgetBytes })` caps the memory held in
+  request bodies read ahead of authentication.** The small-body fast path reads
+  a body before any hook runs, and nothing bounded the total: 4,000
+  unauthenticated connections each sending a 64 KiB body got a 256 MB container
+  killed for running out of memory, where a plain `node:http` server survived
+  the same traffic. The adapter now tracks the declared bytes of bodies it is
+  pre-buffering (default budget 32 MiB). A request that would exceed it is
+  dispatched at once with a body that is not read from the socket until the app
+  asks for it, so `preBody` authentication answers first and an early `401`
+  leaves the bytes unread. No request is refused; over budget it is only slower.
+  The same 4,000-connection attack now peaks at about 175 MB and every
+  connection gets its `401`.
+
 ## [1.26.1] - 2026-12-16
 
 ### Fixed

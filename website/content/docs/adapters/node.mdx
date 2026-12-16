@@ -106,6 +106,18 @@ By default the adapter pre-buffers any request body whose declared `Content-Leng
 
 The fast path only waits for a body that is arriving. If the declared body is still incomplete 500 ms after the request headers, the adapter stops buffering, hands the bytes it has back to the stream and dispatches the request on the streaming path. Your `preBody` authentication then runs without waiting for the rest, and `requestTimeoutMs` covers the remaining read, so a client that declares a body and stalls gets its `401` or `408` on the framework's schedule instead of holding the connection until `connectionTimeoutMs`. Until that 500 ms mark the bytes received so far are held in memory with no hook run; `bufferedBodyMaxBytes: 0` removes that window as well.
 
+The fast path also has a total budget. `bufferedBodyBudgetBytes` (32 MiB by default) caps the declared bytes of all bodies being pre-buffered at one time, across every connection. A request that would go over is not refused: it is dispatched immediately on the streaming path with a body the adapter does not read from the socket until your code asks for it. Under normal load you never reach the budget. Under a flood of connections that each park a body, it is what keeps the pre-authentication memory bounded:
+
+```ts
+serve(app, {
+  port: 3000,
+  bufferedBodyBudgetBytes: 16 * 1024 * 1024, // tighter, for a small container
+  maxConnections: 2_000, // the budget bounds bytes; this bounds sockets
+});
+```
+
+Pair it with `maxConnections` sized to your container. The budget bounds what the adapter buffers, but every open socket also costs kernel and runtime memory that no framework setting can reclaim: in a 256 MB container, 8,000 simultaneous uploads exhaust memory on a plain `node:http` server too.
+
 When the app answers before the whole body has arrived (an early `401`, `413` or `408`), the response carries `Connection: close` and the adapter destroys the socket one second after the response is flushed, rather than draining the rest of the upload.
 
 Bodies above the threshold, or with no `Content-Length`, take the streaming path, where the adapter answers `100 Continue` only when the framework actually reads the body. There, an auth failure in `preBody` answers `401` without inviting the body at all.

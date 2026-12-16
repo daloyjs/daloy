@@ -9,6 +9,10 @@
  * 2. The Node adapter read a declared body of up to 256 KiB before the app
  *    ran, so before authentication and outside `requestTimeoutMs`. A client
  *    that stalled mid-body was held until Node's connection timeout.
+ * 3. (cluster run, same day) Nothing bounded the total held in those pre-auth
+ *    buffers: 4,000 unauthenticated 64 KiB bodies got a 256 MB container
+ *    OOM-killed. `bufferedBodyBudgetBytes` caps it; over budget, the body is
+ *    left on the socket until the app reads it.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -133,8 +137,8 @@ test("MemoryAutoBanStore: 12,000 strikes cost a handful of sweeps and no live re
 
 // ---------- Node adapter: stalled bodies ----------
 
-async function startServer(app: App) {
-  const handle = serveNode(app, { port: 0, hostname: "127.0.0.1", handleSignals: false });
+async function startServer(app: App, opts: Parameters<typeof serveNode>[1] = {}) {
+  const handle = serveNode(app, { port: 0, hostname: "127.0.0.1", handleSignals: false, ...opts });
   await once(handle.server, "listening");
   return { handle, port: handle.port };
 }
@@ -290,5 +294,106 @@ test("node adapter: an over-limit upload is answered 413 and the connection is c
     assert.ok(res.closedMs !== undefined && res.closedMs < 2_800, "server stops reading the rejected upload");
   } finally {
     await handle.close();
+  }
+});
+
+// ---------- Node adapter: pre-buffer byte budget ----------
+
+function securedEchoApp(opts: ConstructorParameters<typeof App>[0] = {}): App {
+  const app = echoApp({ requireAuth: true, ...opts });
+  app.use(bearerAuth({ validate: (token) => token === "good-token-good-token" }));
+  app.route({
+    method: "POST",
+    path: "/secure",
+    operationId: "secureBudget",
+    request: { body: z.object({ value: z.string() }).strict() as any },
+    responses: { 200: { description: "ok", body: z.object({ length: z.number() }) as any } },
+    handler: async ({ body }) => ({ status: 200 as const, body: { length: (body as { value: string }).value.length } }),
+  });
+  return app;
+}
+
+const AUTH = "Authorization: Bearer good-token-good-token\r\n";
+
+test("node adapter: over the pre-buffer budget, a complete body is still served and the connection kept", async () => {
+  // Budget of 100 bytes: every body below is over it and takes the deferred path.
+  const { handle, port } = await startServer(securedEchoApp(), { bufferedBodyBudgetBytes: 100 });
+  try {
+    const body = JSON.stringify({ value: "v".repeat(3_000) });
+    const one = postHead("/secure", body.length, AUTH) + body;
+    const res = await rawExchange(port, [[0, one], [150, one]], 900);
+    assert.equal([...res.text.matchAll(/HTTP\/1\.1 200 /g)].length, 2);
+    assert.equal([...res.text.matchAll(/"length":3000/g)].length, 2);
+    assert.doesNotMatch(res.text, /connection: close/i);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("node adapter: over the budget, an unauthenticated body is refused at once and never read", async () => {
+  const { handle, port } = await startServer(securedEchoApp(), { bufferedBodyBudgetBytes: 0 });
+  try {
+    // Declares 5,000 bytes, sends 12, holds. In budget this waits out the 500 ms stall window.
+    const res = await rawExchange(port, [[0, postHead("/secure", 5_000) + '{"value":"aa']], 2_000);
+    assert.match(res.text, /^HTTP\/1\.1 401 /);
+    assert.ok(res.firstByteMs !== undefined && res.firstByteMs < 350, `401 after ${res.firstByteMs}ms`);
+    assert.match(res.text, /connection: close/i);
+    assert.ok(res.closedMs !== undefined && res.closedMs < 1_900, "the unread upload is cut off");
+  } finally {
+    await handle.close();
+  }
+});
+
+test("node adapter: the budget counts bodies in progress and is given back when they finish", async () => {
+  const { handle, port } = await startServer(securedEchoApp(), { bufferedBodyBudgetBytes: 1_000 });
+  try {
+    const partial = (len: number) => postHead("/secure", len) + '{"value":"aa';
+    // A holds 900 of the 1,000 bytes. B (500) no longer fits, so it is not pre-buffered: instant 401.
+    const [a, b] = await Promise.all([
+      rawExchange(port, [[0, partial(900)]], 1_600),
+      rawExchange(port, [[60, partial(500)]], 1_600),
+    ]);
+    assert.match(a.text, /^HTTP\/1\.1 401 /);
+    assert.match(b.text, /^HTTP\/1\.1 401 /);
+    assert.ok(a.firstByteMs !== undefined && a.firstByteMs >= 450, `A waited the stall window (${a.firstByteMs}ms)`);
+    assert.ok(b.firstByteMs !== undefined && b.firstByteMs < 400, `B answered without waiting (${b.firstByteMs}ms)`);
+    // A is gone, so its 900 bytes are back: the same request is pre-buffered again.
+    const c = await rawExchange(port, [[0, partial(900)]], 1_600);
+    assert.match(c.text, /^HTTP\/1\.1 401 /);
+    assert.ok(c.firstByteMs !== undefined && c.firstByteMs >= 450, `budget was released (${c.firstByteMs}ms)`);
+    // And completed bodies release theirs too: twenty 900-byte bodies in a row all fit.
+    const body = JSON.stringify({ value: "v".repeat(900 - 12) });
+    assert.equal(body.length, 900);
+    for (let i = 0; i < 20; i++) {
+      const ok = await rawExchange(port, [[0, postHead("/secure", 900, AUTH + "Connection: close\r\n") + body]], 250);
+      assert.match(ok.text, /^HTTP\/1\.1 200 /);
+    }
+    const d = await rawExchange(port, [[0, partial(900)]], 1_600);
+    assert.ok(d.firstByteMs !== undefined && d.firstByteMs >= 450, `still in budget after 20 bodies (${d.firstByteMs}ms)`);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("node adapter: bodyLimitBytes is still enforced on the over-budget path", async () => {
+  const { handle, port } = await startServer(securedEchoApp({ bodyLimitBytes: 1_024 }), { bufferedBodyBudgetBytes: 0 });
+  try {
+    const big = JSON.stringify({ value: "v".repeat(2_000) });
+    const res = await rawExchange(port, [[0, postHead("/secure", big.length, AUTH) + big]], 1_500);
+    assert.match(res.text, /^HTTP\/1\.1 413 /);
+    const small = JSON.stringify({ value: "ok" });
+    const fine = await rawExchange(port, [[0, postHead("/secure", small.length, AUTH + "Connection: close\r\n") + small]], 400);
+    assert.match(fine.text, /^HTTP\/1\.1 200 /);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("node adapter: bufferedBodyBudgetBytes must be a finite non-negative number", () => {
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, "64" as unknown as number]) {
+    assert.throws(
+      () => serveNode(echoApp(), { port: 0, handleSignals: false, bufferedBodyBudgetBytes: bad }),
+      /bufferedBodyBudgetBytes must be a finite non-negative number/
+    );
   }
 });

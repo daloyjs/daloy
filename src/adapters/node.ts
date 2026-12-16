@@ -120,6 +120,19 @@ export interface NodeServerOptions {
    * which is the actual security limit. Default: 256 KiB.
    */
   bufferedBodyMaxBytes?: number;
+  /**
+   * Total declared bytes the adapter may hold in pre-buffered request bodies
+   * at one time, across all connections. Pre-buffering happens before route
+   * matching and before any `preBody` hook, so without a ceiling N
+   * unauthenticated connections can each park up to
+   * {@link NodeServerOptions.bufferedBodyMaxBytes} in memory at once. A request
+   * that would exceed the budget skips the fast path: it is dispatched at once
+   * on the streaming path, and its body is not read from the socket until the
+   * app asks for it, so authentication answers first. Nothing is refused; the
+   * request is only slower. `0` sends every body down that path.
+   * Must be a finite non-negative number. Default: 32 MiB.
+   */
+  bufferedBodyBudgetBytes?: number;
 }
 
 /** Handle returned by {@link serve} exposing the underlying Node `Server` plus a `close()` for graceful shutdown. */
@@ -194,6 +207,14 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     requestedBufferCap,
     app.getSecurityPosture().bodyLimitBytes,
   );
+  if (
+    opts.bufferedBodyBudgetBytes !== undefined &&
+    !(Number.isFinite(opts.bufferedBodyBudgetBytes) && opts.bufferedBodyBudgetBytes >= 0)
+  ) {
+    throw new TypeError("serve(): bufferedBodyBudgetBytes must be a finite non-negative number");
+  }
+  // Declared bytes still available for in-progress pre-buffers.
+  let bufferBudgetFree = opts.bufferedBodyBudgetBytes ?? DEFAULT_BUFFERED_BODY_BUDGET_BYTES;
   const connectionTimeoutMs = opts.connectionTimeoutMs ?? 30_000;
   // Node only *enforces* `headersTimeout` / `requestTimeout` when its periodic
   // connection checker runs, and that checker's default interval is 30s. With
@@ -283,11 +304,25 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
       n >= 0 &&
       n <= bufferedBodyMaxBytes
     ) {
+      if (n > bufferBudgetFree) {
+        // Budget spent (a burst, or many clients parking bodies): do not read
+        // this one ahead of the app. Dispatch now with a body that touches the
+        // socket only when something reads it, so `preBody` auth answers first.
+        dispatchToApp(app, req, res, trustProxy, undefined, undefined, true);
+        return;
+      }
+      bufferBudgetFree -= n;
       bufferRequestBody(req, n, stalledBuffers).then(
         // `undefined`: the body stalled, so it was put back on the socket and
         // the app reads it as a stream after its `preBody` hooks have run.
-        (bytes) => dispatchToApp(app, req, res, trustProxy, bytes, onBodyPull),
-        (e) => writeAdapterError(res, e)
+        (bytes) => {
+          bufferBudgetFree += n;
+          dispatchToApp(app, req, res, trustProxy, bytes, onBodyPull);
+        },
+        (e) => {
+          bufferBudgetFree += n;
+          writeAdapterError(res, e);
+        }
       );
       return;
     }
@@ -416,17 +451,25 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
  */
 const DEFAULT_BUFFERED_BODY_MAX_BYTES = 256 * 1024;
 
+/**
+ * Default ceiling on the declared bytes held in pre-buffered request bodies at
+ * once, across all connections: 32 MiB. See
+ * {@link NodeServerOptions.bufferedBodyBudgetBytes}.
+ */
+const DEFAULT_BUFFERED_BODY_BUDGET_BYTES = 32 * 1024 * 1024;
+
 function dispatchToApp(
   app: App,
   req: IncomingMessage,
   res: ServerResponse,
   trustProxy: boolean,
   bufferedBody: Uint8Array | undefined,
-  onBodyPull?: () => void
+  onBodyPull?: () => void,
+  deferBody?: boolean
 ): void {
   let request: Request;
   try {
-    request = toWebRequest(req, res, trustProxy, bufferedBody, onBodyPull);
+    request = toWebRequest(req, res, trustProxy, bufferedBody, onBodyPull, deferBody);
   } catch (e) {
     writeAdapterError(res, e);
     return;
@@ -1050,7 +1093,8 @@ function toWebRequest(
   res: ServerResponse,
   trustProxy: boolean,
   bufferedBody?: Uint8Array,
-  onBodyPull?: () => void
+  onBodyPull?: () => void,
+  deferBody?: boolean
 ): Request {
   // `onBodyPull` (deferred `Expect: 100-continue`) is wired two ways: onto the
   // finished Request as DALOY_REQUEST_BODY_SOLICIT, which schema-parsed routes
@@ -1108,13 +1152,18 @@ function toWebRequest(
     (req2 as unknown as Record<symbol, unknown>)[DALOY_REQUEST_RAW_BODY] = bufferedBody;
     return req2;
   }
-  const source = Readable.toWeb(req) as ReadableStream<Uint8Array>;
+  const body =
+    deferBody === true
+      ? deferredBody(req)
+      : onBodyPull === undefined
+        ? (Readable.toWeb(req) as ReadableStream<Uint8Array>)
+        : soliciting(Readable.toWeb(req) as ReadableStream<Uint8Array>, onBodyPull);
   const streamed = new StreamedRequest(
     url,
     {
       method,
       headers,
-      body: onBodyPull === undefined ? source : soliciting(source, onBodyPull),
+      body,
       duplex: "half",
     } as RequestInit,
     res
@@ -1125,6 +1174,36 @@ function toWebRequest(
     ] = onBodyPull;
   }
   return streamed;
+}
+
+/**
+ * A request body that leaves the socket alone until a consumer reads it.
+ *
+ * `Readable.toWeb(req)` starts pulling as soon as it is created and holds up
+ * to a high-water mark of body bytes per request before anyone asks. Used for
+ * requests over the pre-buffer budget, where that eager read is exactly the
+ * memory an unauthenticated client must not be able to claim: here the bridge
+ * is created on the first read, so an early `401` leaves the bytes unread.
+ *
+ * @param req - The incoming Node request.
+ * @returns A zero-high-water-mark stream over the request body.
+ */
+function deferredBody(req: IncomingMessage): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        reader ??= (Readable.toWeb(req) as ReadableStream<Uint8Array>).getReader();
+        const { value, done } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel(reason) {
+        return reader?.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 }
+  );
 }
 
 /**

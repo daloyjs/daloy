@@ -52,6 +52,7 @@ interface NodeServerOptions {
   trustProxy?:           boolean;  // honor x-forwarded-proto/host (only behind a trusted LB); proto only as http/https
   maxConnections?:       number;   // cap concurrent sockets (admission control); default: unset (unbounded)
   bufferedBodyMaxBytes?: number;   // default: 256 KiB (pre-buffer threshold for POST hot path)
+  bufferedBodyBudgetBytes?: number; // default: 32 MiB (total held in pre-buffered bodies at once)
 }
 interface NodeServerHandle { server: Server; port: number; close(): Promise<void> }
 
