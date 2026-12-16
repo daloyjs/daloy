@@ -2094,6 +2094,12 @@ export interface BearerAuthOptions {
  * Both checks run before request-body I/O; `verify` receives a
  * {@link PreBodyContext} whose `body` is always `undefined`.
  *
+ * A missing or malformed header answers `401` with
+ * `WWW-Authenticate: Bearer realm="..."`. A token that `validate` rejects
+ * answers `401` with `error="invalid_token"` added (RFC 6750), the same
+ * status `jwk()` gives an expired or wrongly signed token. A `verify` that
+ * returns `false` answers `403`, as it does in `jwk()`.
+ *
  * @example
  * ```ts
  * import { bearerAuth } from "@daloyjs/core";
@@ -2121,28 +2127,42 @@ export function bearerAuth(opts: BearerAuthOptions): Hooks {
   if (/["\r\n\0]/.test(realm)) {
     throw new Error("bearerAuth(): realm must not contain quotes, CR, LF, or NUL bytes.");
   }
+  const challenge = `Bearer realm="${realm}"`;
+  const invalidChallenge = `${challenge}, error="invalid_token"`;
+  const unauthorized = (wwwAuthenticate: string): Response =>
+    new Response(
+      JSON.stringify({
+        type: "https://daloyjs.dev/errors/unauthorized",
+        title: "Unauthorized",
+        status: 401,
+      }),
+      {
+        status: 401,
+        headers: {
+          "content-type": "application/problem+json",
+          "www-authenticate": wwwAuthenticate,
+          "cache-control": "no-store",
+        },
+      }
+    );
+  // Thrown, like every other credential rejection, so limiters registered
+  // ahead of auth count it and `some()` / `every()` treat it as a refusal.
+  const invalidToken = (): HttpError =>
+    new HttpError(
+      401,
+      { type: "https://daloyjs.dev/errors/unauthorized", title: "Unauthorized" },
+      { "www-authenticate": invalidChallenge, "cache-control": "no-store" }
+    );
   return stampAuthHook({
     async preBody(ctx) {
       const token = parseBearerToken(ctx.request.headers.get("authorization"));
-      if (token === undefined) {
-        return new Response(
-          JSON.stringify({
-            type: "https://daloyjs.dev/errors/unauthorized",
-            title: "Unauthorized",
-            status: 401,
-          }),
-          {
-            status: 401,
-            headers: {
-              "content-type": "application/problem+json",
-              "www-authenticate": `Bearer realm="${realm}"`,
-              "cache-control": "no-store",
-            },
-          }
-        );
-      }
+      if (token === undefined) return unauthorized(challenge);
+      // A token `validate` does not accept (expired, wrongly signed, unknown)
+      // is `401 invalid_token` per RFC 6750 section 3.1, the status OAuth
+      // clients refresh on, and what `jwk()` answers for the same case. A
+      // `verify` refusal stays `403`, as in `jwk()`.
       const ok = await options.validate(token);
-      if (!ok) throw new ForbiddenError("Invalid token");
+      if (!ok) throw invalidToken();
       if (options.verify) {
         const verified = await options.verify(token, ctx);
         if (verified === false) throw new ForbiddenError("Token revoked");

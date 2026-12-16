@@ -185,13 +185,13 @@ test("[authn/enum] bearerAuth returns a uniform 403 for any invalid token; missi
   assert.match(missing.headers.get("www-authenticate") ?? "", /^Bearer/);
 
   // Two structurally different invalid tokens must be indistinguishable: a
-  // short opaque token vs a JWT-shaped one both get the same 403.
+  // short opaque token vs a JWT-shaped one both get the same 401.
   const opaque = await app.request("/api", { headers: { authorization: "Bearer deadbeef" } });
   const jwtish = await app.request("/api", {
     headers: { authorization: "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9." },
   });
-  assert.equal(opaque.status, 403);
-  assert.equal(jwtish.status, 403);
+  assert.equal(opaque.status, 401);
+  assert.equal(jwtish.status, 401);
   // The two bodies differ ONLY by the per-request `instance` correlation id
   // (a random `urn:request:<uuid>` mandated by RFC 9457). That carries no
   // token-state signal, so an attacker still cannot tell the two apart: every

@@ -450,8 +450,8 @@ test("[every] EARLY_REJECTION_HOOK_MARKER survives preBody hooks in every() with
     handler: () => ({ status: 200 as const, body: { ok: true } }),
   } as never);
 
-  assert.equal((await get(app, "/items", { authorization: "Bearer bad" })).status, 403);
-  assert.equal((await get(app, "/items", { authorization: "Bearer bad" })).status, 403);
+  assert.equal((await get(app, "/items", { authorization: "Bearer bad" })).status, 401);
+  assert.equal((await get(app, "/items", { authorization: "Bearer bad" })).status, 401);
   assert.equal((await get(app, "/items", { authorization: "Bearer bad" })).status, 429);
 
   // Happy path: every(rateLimit({ max: 2 }), bearerAuth()) charges exactly once per rejection.
@@ -469,11 +469,11 @@ test("[every] EARLY_REJECTION_HOOK_MARKER survives preBody hooks in every() with
     acknowledgeNoResponseBodySchema: true,
     handler: () => ({ status: 200 as const, body: { ok: true } }),
   } as never);
-  assert.equal((await get(app2, "/items", { authorization: "Bearer bad" })).status, 403);
+  assert.equal((await get(app2, "/items", { authorization: "Bearer bad" })).status, 401);
   assert.equal(
     (await get(app2, "/items", { authorization: "Bearer bad" })).status,
-    403,
-    "second rejection must still be 403 (not 429 from double-charging)",
+    401,
+    "second rejection must still be 401 (not 429 from double-charging)",
   );
   assert.equal((await get(app2, "/items", { authorization: "Bearer bad" })).status, 429);
 });
@@ -872,7 +872,7 @@ test("[some] a pass-through recorded by an earlier optional hook does not hide a
   // Unhappy paths: no credential is still refused (401), and a present but
   // rejected one is still a denial (403) rather than an anonymous pass-through.
   assert.equal((await get(app, "/protected", {})).status, 401);
-  assert.equal((await get(app, "/protected", { authorization: "Bearer bad-token" })).status, 403);
+  assert.equal((await get(app, "/protected", { authorization: "Bearer bad-token" })).status, 401);
 
   // The earlier hook's pass-through record survives some() on a route that
   // does not require auth, so an unauthenticated request is still recognised

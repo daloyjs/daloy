@@ -159,12 +159,12 @@ async function statuses(app: App, n: number, authorization: string): Promise<num
   return out;
 }
 
-test("a rate limiter before bearerAuth counts thrown invalid-token rejections (403 -> 429)", async () => {
+test("a rate limiter before bearerAuth counts thrown invalid-token rejections (401 -> 429)", async () => {
   const app = throwingAuthApp(
     rateLimit({ windowMs: 60_000, max: 2, keyGenerator: () => "attacker" }),
     bearerAuth({ validate: () => false })
   );
-  assert.deepEqual(await statuses(app, 4, "Bearer guess"), [403, 403, 429, 429]);
+  assert.deepEqual(await statuses(app, 4, "Bearer guess"), [401, 401, 429, 429]);
 });
 
 test("a rate limiter before a throwing markAuthHook counts failures and rethrows under budget", async () => {
@@ -192,7 +192,7 @@ test("loginThrottle before a throwing auth hook hard-limits thrown rejections", 
     }),
     bearerAuth({ validate: () => false })
   );
-  assert.deepEqual(await statuses(app, 3, "Bearer guess"), [403, 403, 429]);
+  assert.deepEqual(await statuses(app, 3, "Bearer guess"), [401, 401, 429]);
 });
 
 test("valid bearer tokens still pass once and are charged only once per request", async () => {
@@ -204,5 +204,5 @@ test("valid bearer tokens still pass once and are charged only once per request"
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("x-ratelimit-remaining"), "1");
   // A later failure is still counted, and the original 403 surfaces while under budget.
-  assert.deepEqual(await statuses(app, 2, "Bearer bad"), [403, 429]);
+  assert.deepEqual(await statuses(app, 2, "Bearer bad"), [401, 429]);
 });

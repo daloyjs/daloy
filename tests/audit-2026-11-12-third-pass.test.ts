@@ -610,7 +610,7 @@ for (const compose of ["use", "every"] as const) {
   test(`[unhappy] a spent budget hides whether the credential was right (${compose})`, async () => {
     const app = limitedApp(compose);
     for (let i = 0; i < 3; i++) {
-      assert.equal((await get(app, "/items?page=1", { authorization: "Bearer nope" })).status, 403);
+      assert.equal((await get(app, "/items?page=1", { authorization: "Bearer nope" })).status, 401);
     }
     const wrong = await get(app, "/items?page=x", { authorization: "Bearer nope" });
     const right = await get(app, "/items?page=x", good);

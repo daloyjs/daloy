@@ -303,7 +303,7 @@ test("methodAuth composes with mcpRoutes { hooks }: a rate limit there counts ev
   assert.equal(
     (await send(app, "tools/call", { token: SERVICE_TOKEN, params: { name: "delete_account", arguments: {} } }))
       .res.status,
-    403
+    401
   );
   assert.equal((await send(app, "tools/list", { token: SERVICE_TOKEN })).res.status, 429);
   assert.deepEqual(calls, []);
@@ -380,7 +380,7 @@ test("[unhappy] a discovery token cannot call a tool", async () => {
     token: SERVICE_TOKEN,
     params: { name: "delete_account", arguments: {} },
   });
-  assert.equal(res.status, 403);
+  assert.equal(res.status, 401);
   assert.deepEqual(calls, []);
 });
 
@@ -415,13 +415,13 @@ test("[unhappy] a request without Mcp-Method needs the call credential (fails cl
   const { handler, calls } = createHandler();
   const app = mount(defaultAuth(), handler);
   const listed = await send(app, "tools/list", { legacy: true, token: SERVICE_TOKEN });
-  assert.equal(listed.res.status, 403);
+  assert.equal(listed.res.status, 401);
   const called = await send(app, "tools/call", {
     legacy: true,
     token: SERVICE_TOKEN,
     params: { name: "delete_account", arguments: {} },
   });
-  assert.equal(called.res.status, 403);
+  assert.equal(called.res.status, 401);
   assert.deepEqual(calls, []);
   // The call credential still works for legacy clients.
   assert.equal((await send(app, "tools/list", { legacy: true, token: USER_TOKEN })).res.status, 200);
@@ -436,7 +436,7 @@ test("[unhappy] a non-canonical Mcp-Method value is not treated as discovery", a
       token: SERVICE_TOKEN,
       headers: { "mcp-method": value },
     });
-    assert.equal(res.status, 403, value);
+    assert.equal(res.status, 401, value);
   }
 });
 
@@ -452,7 +452,7 @@ test("[unhappy] no credential is refused for both discovery and call when discov
 test("[unhappy] discoveryMethods narrows which methods take the discovery credential", async () => {
   const app = mount({ ...defaultAuth(), discoveryMethods: ["tools/list"] });
   assert.equal((await send(app, "tools/list", { token: SERVICE_TOKEN })).res.status, 200);
-  assert.equal((await send(app, "resources/list", { token: SERVICE_TOKEN })).res.status, 403);
+  assert.equal((await send(app, "resources/list", { token: SERVICE_TOKEN })).res.status, 401);
   assert.equal((await send(app, "resources/list", { token: USER_TOKEN })).res.status, 200);
 });
 

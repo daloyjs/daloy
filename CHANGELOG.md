@@ -39,6 +39,14 @@ For the forward-looking plan and the full thematic release log, see
 
 ### Changed
 
+- **`bearerAuth()` answers `401` for a token `validate` rejects.** It answered
+  `403`, while `jwk()` answers `401` for an expired or wrongly signed token
+  and RFC 6750 specifies `401` with `error="invalid_token"`, the status OAuth
+  clients refresh on. The response now carries
+  `WWW-Authenticate: Bearer realm="...", error="invalid_token"` and
+  `cache-control: no-store`. A `verify` hook that returns `false` still
+  answers `403`, as in `jwk()`. The rejection is still thrown, so limiters
+  registered ahead of auth count it as before.
 - **A rate-limit or idempotency store that fails answers `503`, not `500`.**
   When `rateLimit()`'s store throws (a fail-closed `redisRateLimitStore()`
   during a Redis outage, or a custom store) or `idempotency()` cannot reserve a

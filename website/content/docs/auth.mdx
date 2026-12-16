@@ -145,7 +145,7 @@ app.get("/admin/stats", {
 }, () => ({ status: 200, body: {} }));
 ```
 
-A `validate` that returns `false` answers `403`; a missing or malformed header answers `401` with a `WWW-Authenticate` challenge before `validate` runs.
+A `validate` that returns `false` answers `401` with `WWW-Authenticate: Bearer realm="...", error="invalid_token"` (RFC 6750), the same status `jwk()` gives an expired or wrongly signed token, so OAuth clients know to refresh. A missing or malformed header answers `401` with a plain `WWW-Authenticate` challenge before `validate` runs. `403` is reserved for a token that is valid but not allowed: a `verify` hook that returns `false`, or `requireScopes()` / `requireRoles()`.
 
 ## Roles, groups, and permissions [#roles]
 

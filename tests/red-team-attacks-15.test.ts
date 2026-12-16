@@ -369,7 +369,7 @@ test("[cors] auth rejections carry the CORS policy regardless of hook order", as
     const app = corsApp(order);
     for (const [label, authorization, status] of [
       ["missing token", undefined, 401],
-      ["rejected token", "Bearer expired", 403],
+      ["rejected token", "Bearer expired", 401],
     ] as const) {
       const res = await call(app, "/ask", {
         method: "POST",

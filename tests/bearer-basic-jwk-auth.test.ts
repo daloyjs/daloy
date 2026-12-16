@@ -93,7 +93,7 @@ test("bearerAuth: validate rejection still wins before verify runs", async () =>
   const res = await app.request(
     new Request("http://x/", { headers: { authorization: "Bearer abc" } })
   );
-  assert.equal(res.status, 403);
+  assert.equal(res.status, 401);
   assert.equal(verifyCalled, false);
 });
 

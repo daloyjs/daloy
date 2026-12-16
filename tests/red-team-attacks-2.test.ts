@@ -262,7 +262,7 @@ test("[http-sig] a stale signature (created too long ago) is rejected", async ()
 // 6. AUTH MIDDLEWARE — bearerAuth / basicAuth / requireScopes / fetchMetadata
 // ===========================================================================
 
-test("[bearer-auth] missing token → 401 with WWW-Authenticate; bad token → 403; good → 200", async () => {
+test("[bearer-auth] missing token → 401 with WWW-Authenticate; bad token → 401; good → 200", async () => {
   const app = new App({ logger: false });
   app.use(bearerAuth({ validate: (t) => t === "good-token" }));
   app.route({
@@ -277,7 +277,7 @@ test("[bearer-auth] missing token → 401 with WWW-Authenticate; bad token → 4
   assert.ok((missing.headers.get("www-authenticate") ?? "").toLowerCase().includes("bearer"));
 
   const bad = await app.request("/secure", { headers: { authorization: "Bearer nope" } });
-  assert.equal(bad.status, 403);
+  assert.equal(bad.status, 401);
 
   const good = await app.request("/secure", { headers: { authorization: "Bearer good-token" } });
   assert.equal(good.status, 200);

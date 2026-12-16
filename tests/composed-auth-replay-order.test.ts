@@ -68,7 +68,7 @@ for (const [name, compose] of Object.entries(variants)) {
     assert.equal(denied.headers.get("x-cache"), null);
     assert.equal(handlerCalls, 1);
     assert.equal(proofChecks, 3);
-    assert.equal((await app.request("/protected", { headers: { ...headers, authorization: "Bearer invalid" } })).status, 403);
+    assert.equal((await app.request("/protected", { headers: { ...headers, authorization: "Bearer invalid" } })).status, 401);
     assert.equal(proofChecks, 3);
   });
 }

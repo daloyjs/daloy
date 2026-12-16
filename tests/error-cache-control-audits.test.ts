@@ -119,7 +119,7 @@ test("runtime-parity: rateLimit 429 response carries cache-control: no-store", a
   assert.equal(second.headers.get("cache-control"), "no-store");
 });
 
-test("runtime-parity: bearerAuth invalid token 403 carries cache-control: no-store", async () => {
+test("runtime-parity: bearerAuth invalid token 401 carries cache-control: no-store", async () => {
   const app = new App({ secureDefaults: false, production: false });
   app.use(
     bearerAuth({
@@ -137,7 +137,7 @@ test("runtime-parity: bearerAuth invalid token 403 carries cache-control: no-sto
     method: "GET",
     headers: { authorization: "Bearer wrong-token-also-long-enough-1234567890ab" },
   });
-  assert.equal(res.status, 403);
+  assert.equal(res.status, 401);
   assert.equal(res.headers.get("cache-control"), "no-store");
 });
 

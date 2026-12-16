@@ -160,7 +160,7 @@ for (const kind of ["idempotency", "cache"] as const) {
           );
         }
       }
-      assert.equal((await request(false, "dummy-invalid-token")).status, 403);
+      assert.equal((await request(false, "dummy-invalid-token")).status, 401);
       principal = { sub: "dummy-owner", scopes: ["records:read"] };
       const restored = await request();
       assert.equal(restored.status, 200);

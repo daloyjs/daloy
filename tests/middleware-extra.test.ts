@@ -287,7 +287,7 @@ test("timing middleware adds server-timing header", async () => {
   assert.match(res.headers.get("server-timing") ?? "", /^app;dur=\d+\.\d{2}$/);
 });
 
-test("bearerAuth rejects invalid tokens with 403", async () => {
+test("bearerAuth rejects invalid tokens with 401", async () => {
   const app = new App({ logger: false });
   app.use(bearerAuth({ validate: (token) => token === "good", realm: "tests" }));
   app.route({
@@ -299,7 +299,43 @@ test("bearerAuth rejects invalid tokens with 403", async () => {
   });
 
   const res = await app.request("/protected", { headers: { authorization: "Bearer bad" } });
-  assert.equal(res.status, 403);
+  assert.equal(res.status, 401);
+  // RFC 6750: an unacceptable token is `invalid_token`, and never cacheable.
+  assert.equal(res.headers.get("www-authenticate"), 'Bearer realm="tests", error="invalid_token"');
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(((await res.json()) as { status: number }).status, 401);
+  // A missing header is the plain challenge, without the error code.
+  const missing = await app.request("/protected");
+  assert.equal(missing.status, 401);
+  assert.equal(missing.headers.get("www-authenticate"), 'Bearer realm="tests"');
+  // Happy path: the good token still gets through.
+  assert.equal((await app.request("/protected", { headers: { authorization: "Bearer good" } })).status, 200);
+});
+
+test("bearerAuth: a verify() refusal is still 403, and a validate() refusal never reaches verify", async () => {
+  let verifyCalls = 0;
+  const app = new App({ logger: false });
+  app.use(
+    bearerAuth({
+      validate: (token) => token.startsWith("known-"),
+      verify: (token) => {
+        verifyCalls++;
+        return token !== "known-revoked";
+      },
+    })
+  );
+  app.route({
+    method: "GET",
+    path: "/protected",
+    operationId: "protectedVerify",
+    responses: { 200: { description: "ok" } },
+    handler: async () => ({ status: 200 as const, body: undefined }),
+  });
+  const get = (token: string) => app.request("/protected", { headers: { authorization: `Bearer ${token}` } });
+  assert.equal((await get("known-revoked")).status, 403);
+  assert.equal((await get("stranger")).status, 401);
+  assert.equal(verifyCalls, 1, "verify ran only for the token validate accepted");
+  assert.equal((await get("known-live")).status, 200);
 });
 
 test("secureHeaders emits Cross-Origin-Embedder-Policy when opted in (XS-Leaks)", async () => {

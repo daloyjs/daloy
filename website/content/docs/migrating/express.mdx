@@ -813,8 +813,7 @@ const app = new App({
       request: { body: Book }, // validation replaces the manual if-check
       responses: {
         201: { description: "Created", body: Book },
-        401: { description: "Missing token" },
-        403: { description: "Invalid token" },
+        401: { description: "Missing or invalid token" },
         422: { description: "Validation error" },
       },
     },

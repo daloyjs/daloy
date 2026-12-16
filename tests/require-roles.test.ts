@@ -430,7 +430,7 @@ test("bearerAuth: a user object from validate feeds requireScopes and requireRol
   assert.equal((await get("/admins-only", "tok-user")).status, 403);
   assert.equal(
     (await get("/admins-only", "tok-unknown")).status,
-    403,
+    401,
     "rejected token",
   );
 });
