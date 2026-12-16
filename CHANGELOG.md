@@ -17,6 +17,8 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+## [1.26.1] - 2026-12-16
+
 ### Fixed
 
 - **Node adapter: a stalled request body no longer waits ahead of authentication

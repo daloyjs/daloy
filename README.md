@@ -123,7 +123,7 @@ These are in-process router micro-benchmarks, not end-to-end HTTP throughput. Fo
 
 ## Status
 
-DaloyJS is at **`1.26.0`**. The public API is frozen and follows SemVer: no `1.x` minor changes the API, and any deprecation gets at least one minor cycle before removal. `@daloyjs/core` (npm), `create-daloy` (npm), and [`@daloyjs/daloy`](https://jsr.io/@daloyjs/daloy) (JSR) ship together at matching versions.
+DaloyJS is at **`1.26.1`**. The public API is frozen and follows SemVer: no `1.x` minor changes the API, and any deprecation gets at least one minor cycle before removal. `@daloyjs/core` (npm), `create-daloy` (npm), and [`@daloyjs/daloy`](https://jsr.io/@daloyjs/daloy) (JSR) ship together at matching versions.
 
 Security fixes follow the published [patch SLA](SECURITY.md#patch-sla-nis2--eu-cra-procurement) (48h critical / 7d high / 30d medium) with a GitHub Security Advisory per confirmed issue, and the `1.x` line carries a **minimum 5-year security-update support period** (see [Support lifetime](SECURITY.md#support-lifetime)). Every release ships with at least 90% line and function coverage and 92% branch coverage, strict TypeScript, OpenSSF Scorecard, CodeQL and Opengrep SAST, zizmor workflow linting, and npm provenance.
 
