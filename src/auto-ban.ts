@@ -397,6 +397,15 @@ export function _resetAutoBanStoresForTests(): void {
  */
 export class MemoryAutoBanStore implements AutoBanStore {
   private map = new Map<string, { record: AutoBanRecord; expiresMs: number }>();
+  /** Size at which expired entries are next swept; doubles so the sweep is amortised O(1). */
+  private sweepAt = 10_000;
+
+  /** Drop expired entries once the map has outgrown the last sweep. */
+  private sweep(nowMs: number): void {
+    if (this.map.size <= this.sweepAt) return;
+    for (const [k, v] of this.map) if (v.expiresMs <= nowMs) this.map.delete(k);
+    this.sweepAt = Math.max(10_000, this.map.size * 2);
+  }
 
   /** {@inheritDoc AutoBanStore.get} */
   async get(key: string): Promise<AutoBanRecord | undefined> {
@@ -413,9 +422,7 @@ export class MemoryAutoBanStore implements AutoBanStore {
   async set(key: string, record: AutoBanRecord, ttlMs: number): Promise<void> {
     const now = Date.now();
     this.map.set(key, { record, expiresMs: now + ttlMs });
-    if (this.map.size > 10_000) {
-      for (const [k, v] of this.map) if (v.expiresMs <= now) this.map.delete(k);
-    }
+    this.sweep(now);
   }
 
   /** {@inheritDoc AutoBanStore.delete} */
@@ -438,9 +445,7 @@ export class MemoryAutoBanStore implements AutoBanStore {
     const current = entry && entry.expiresMs > nowMs ? entry.record : undefined;
     const next = applyAutoBanStrike(current, policy, nowMs);
     this.map.set(key, { record: next.record, expiresMs: nowMs + next.ttlMs });
-    if (this.map.size > 10_000) {
-      for (const [k, v] of this.map) if (v.expiresMs <= nowMs) this.map.delete(k);
-    }
+    this.sweep(nowMs);
     return next.result;
   }
 }

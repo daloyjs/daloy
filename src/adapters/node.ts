@@ -208,6 +208,15 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     connectionTimeoutMs > 0
       ? Math.max(1_000, Math.min(5_000, Math.floor(connectionTimeoutMs / 2)))
       : undefined;
+  // Bodies being pre-buffered, swept for stalls on one shared timer so the
+  // POST hot path pays a Set add/delete instead of a timer per request.
+  const stalledBuffers: PendingBufferSet = new Set();
+  const stallSweep = setInterval(() => {
+    if (stalledBuffers.size === 0) return;
+    const now = Date.now();
+    for (const pending of stalledBuffers) if (pending.deadlineMs <= now) pending.stall();
+  }, PREBUFFER_STALL_SWEEP_MS);
+  stallSweep.unref();
   const handleRequest = (
     req: IncomingMessage,
     res: ServerResponse,
@@ -274,7 +283,9 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
       n >= 0 &&
       n <= bufferedBodyMaxBytes
     ) {
-      bufferRequestBody(req, n).then(
+      bufferRequestBody(req, n, stalledBuffers).then(
+        // `undefined`: the body stalled, so it was put back on the socket and
+        // the app reads it as a stream after its `preBody` hooks have run.
         (bytes) => dispatchToApp(app, req, res, trustProxy, bytes, onBodyPull),
         (e) => writeAdapterError(res, e)
       );
@@ -370,6 +381,7 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     if (closed) return;
     closed = true;
     await app.shutdown(opts.shutdownTimeoutMs ?? 10_000);
+    clearInterval(stallSweep);
     for (const sock of wsSockets) sock.destroy();
     wsSockets.clear();
     await new Promise<void>((resolve, reject) =>
@@ -433,6 +445,7 @@ function dispatchToApp(
     responseOrPromise.then(
       (response) => {
         try {
+          if (!req.complete) closeAfterUnreadBody(req, res);
           const sent = sendWebResponse(response, res);
           if (sent instanceof Promise) sent.catch((e) => writeAdapterError(res, e));
         } catch (e) {
@@ -443,6 +456,7 @@ function dispatchToApp(
     );
   } else {
     try {
+      if (!req.complete) closeAfterUnreadBody(req, res);
       const sent = sendWebResponse(responseOrPromise, res);
       if (sent instanceof Promise) sent.catch((e) => writeAdapterError(res, e));
     } catch (e) {
@@ -451,7 +465,71 @@ function dispatchToApp(
   }
 }
 
-function bufferRequestBody(req: IncomingMessage, expected: number): Promise<Uint8Array> {
+/**
+ * How long the adapter waits for a pre-buffered body to finish arriving before
+ * it stops buffering and hands the request to the app as a stream. A body that
+ * fits the pre-buffer normally arrives with its headers, so only a slow or
+ * stalling client reaches this.
+ */
+const PREBUFFER_STALL_MS = 500;
+/** Interval of the shared stall sweep; a stalled body waits at most this much longer. */
+const PREBUFFER_STALL_SWEEP_MS = 250;
+
+/** One in-progress pre-buffer the stall sweep can interrupt. */
+interface PendingBuffer {
+  /** `Date.now()` after which the body counts as stalled. */
+  readonly deadlineMs: number;
+  /** Stop buffering and resolve the read with `undefined`. */
+  stall(): void;
+}
+type PendingBufferSet = Set<PendingBuffer>;
+
+/**
+ * Read a declared-length request body into one `Uint8Array` before the app is
+ * invoked (the Node POST fast path).
+ *
+ * Security: the read happens before route matching and before any `preBody`
+ * hook, so it must not let an unauthenticated client hold memory or outlast
+ * `requestTimeoutMs`. A body still incomplete after {@link PREBUFFER_STALL_MS}
+ * is put back on the stream with `unshift()` and the promise resolves
+ * `undefined`; the caller then dispatches on the streaming path, where auth
+ * runs first and the app's request timeout covers the rest of the read.
+ *
+ * @param req - The incoming Node request.
+ * @param expected - The declared `Content-Length`.
+ * @param pending - The server's set of in-progress reads, swept for stalls.
+ * @returns The body bytes, or `undefined` when the body stalled.
+ * @throws Rejects when the client sends more than `expected` bytes or the
+ *   request errors or aborts.
+ */
+/**
+ * The app answered while the request body was still arriving (an early `401`,
+ * `413`, `408`, ...). Node would otherwise keep the socket and drain the rest
+ * of the upload, however slowly it comes, until its own connection timeout.
+ * Mark the response `Connection: close` and, once it is flushed, give the
+ * client {@link UNREAD_BODY_GRACE_MS} to read it before the socket is cut.
+ *
+ * @param req - The request whose body was not fully received.
+ * @param res - The response about to be written; headers must not be sent yet.
+ */
+function closeAfterUnreadBody(req: IncomingMessage, res: ServerResponse): void {
+  if (res.headersSent) return;
+  res.setHeader("connection", "close");
+  res.once("finish", () => {
+    // A handler that streamed the request while responding has read it all.
+    if (req.complete) return;
+    const socket = req.socket;
+    const timer = setTimeout(() => socket.destroy(), UNREAD_BODY_GRACE_MS);
+    timer.unref?.();
+    socket.once("close", () => clearTimeout(timer));
+  });
+}
+
+function bufferRequestBody(
+  req: IncomingMessage,
+  expected: number,
+  pending: PendingBufferSet
+): Promise<Uint8Array | undefined> {
   return new Promise((resolve, reject) => {
     // Lazy allocation + single-chunk zero-copy fast path:
     // - Do NOT allocate `Buffer.alloc(expected)` on header arrival (which would
@@ -509,12 +587,27 @@ function bufferRequestBody(req: IncomingMessage, expected: number): Promise<Uint
       cleanup();
       reject(err);
     };
+    const entry: PendingBuffer = {
+      deadlineMs: Date.now() + PREBUFFER_STALL_MS,
+      stall: () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        req.pause();
+        // Hand back what was read so the streaming path sees the whole body.
+        if (out !== null) req.unshift(out.subarray(0, received));
+        else if (firstChunk !== null) req.unshift(firstChunk);
+        resolve(undefined);
+      },
+    };
     const cleanup = () => {
+      pending.delete(entry);
       req.off("data", onData);
       req.off("end", onEnd);
       req.off("error", onErr);
       req.off("aborted", onErr);
     };
+    pending.add(entry);
     req.on("data", onData);
     req.on("end", onEnd);
     req.on("error", onErr);
@@ -1255,7 +1348,7 @@ function hasDuplicateSingletonHeader(rawHeaders: readonly string[]): boolean {
   return host > 1 || contentLength > 1 || transferEncoding > 1;
 }
 
-/** How long a GET/HEAD client that sent a body gets to read the response before the socket is destroyed. */
+/** How long a client whose request body was left unread gets to read the response before the socket is destroyed. */
 const UNREAD_BODY_GRACE_MS = 1_000;
 
 /** How long a peer gets to complete the close handshake before the socket is destroyed. */

@@ -17,6 +17,31 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+### Fixed
+
+- **Node adapter: a stalled request body no longer waits ahead of authentication
+  or outside `requestTimeoutMs`.** Bodies that fit the pre-buffer (256 KiB by
+  default) were read in full before the app ran, so a client that declared a
+  body and then stopped sending was held until `connectionTimeoutMs` (30 s),
+  with no `preBody` hook run and no request deadline counting. A body still
+  incomplete after 500 ms now leaves the fast path: the bytes received are
+  handed back and the request continues on the streaming path, where `preBody`
+  authentication answers first and `requestTimeoutMs` covers the rest of the
+  read. Bodies that arrive promptly keep the fast path unchanged.
+- **Node adapter: the connection is closed when the app answers before the
+  request body has fully arrived.** After an early `401`, `413` or `408` the
+  response carries `Connection: close` and the socket is destroyed one second
+  after the response is flushed, instead of draining the rest of the upload
+  until `connectionTimeoutMs`.
+- **In-memory `rateLimit()`, `loginThrottle()` and `autoBan()` stores stay fast
+  with many distinct keys.** Past 10,000 entries each store rescanned its whole
+  map for expired entries on every new key (rate limit), every request (login
+  throttle) or every write (auto-ban). With many live keys nothing expired and
+  the scan was pure cost: 150,000 distinct rate-limit keys in one window cut a
+  22,000 req/s server to about 1,200 req/s. The sweep now runs only after the
+  map has doubled since the last one, so it is amortised constant time. Limits,
+  windows, bans and expiry are unchanged, and no live entry is evicted.
+
 ## [1.26.0] - 2026-12-15
 
 ### Fixed

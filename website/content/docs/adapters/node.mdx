@@ -104,6 +104,10 @@ curl -H 'Host: h\health?' http://localhost:3000/admin
 
 By default the adapter pre-buffers any request body whose declared `Content-Length` is at most `bufferedBodyMaxBytes` (256 KiB, and never more than the app's `bodyLimitBytes`) **before** dispatching to your hooks. That is the fast path for small JSON bodies, and it has one side effect worth knowing about: a client that sends `Expect: 100-continue` with a small body is told `100 Continue` before any `preBody` authentication runs. An unauthenticated client is invited to upload, and only then gets its `401`. The body is still capped and never reaches a handler, but the bytes cross the wire.
 
+The fast path only waits for a body that is arriving. If the declared body is still incomplete 500 ms after the request headers, the adapter stops buffering, hands the bytes it has back to the stream and dispatches the request on the streaming path. Your `preBody` authentication then runs without waiting for the rest, and `requestTimeoutMs` covers the remaining read, so a client that declares a body and stalls gets its `401` or `408` on the framework's schedule instead of holding the connection until `connectionTimeoutMs`. Until that 500 ms mark the bytes received so far are held in memory with no hook run; `bufferedBodyMaxBytes: 0` removes that window as well.
+
+When the app answers before the whole body has arrived (an early `401`, `413` or `408`), the response carries `Connection: close` and the adapter destroys the socket one second after the response is flushed, rather than draining the rest of the upload.
+
 Bodies above the threshold, or with no `Content-Length`, take the streaming path, where the adapter answers `100 Continue` only when the framework actually reads the body. There, an auth failure in `preBody` answers `401` without inviting the body at all.
 
 If you want authentication and authorization to always run before the client is asked for a body, turn buffering off:

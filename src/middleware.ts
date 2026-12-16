@@ -1486,17 +1486,32 @@ export function _resetSharedRateLimitStoresForTests(): void {
   SHARED_LOGIN_THROTTLE_BUCKETS.clear();
 }
 
+/** Bucket count below which the in-memory stores never sweep. */
+const MEMORY_SWEEP_FLOOR = 10_000;
+
+/**
+ * Size at which an in-memory bucket map is next swept for expired entries.
+ * Doubling the post-sweep size keeps the sweep amortised O(1) per insert: a
+ * map full of live buckets is rescanned only after it has doubled, not on
+ * every new key.
+ */
+function nextSweepSize(sizeAfterSweep: number): number {
+  return Math.max(MEMORY_SWEEP_FLOOR, sizeAfterSweep * 2);
+}
+
 class MemoryStore implements RateLimitStore {
   private buckets = new Map<string, { count: number; resetMs: number }>();
+  private sweepAt = MEMORY_SWEEP_FLOOR;
   async hit(key: string, windowMs: number) {
     const now = Date.now();
     const b = this.buckets.get(key);
     if (!b || b.resetMs <= now) {
       const fresh = { count: 1, resetMs: now + windowMs };
       this.buckets.set(key, fresh);
-      // Opportunistic cleanup so the map can't grow without bound.
-      if (this.buckets.size > 10_000) {
+      // Opportunistic cleanup of expired buckets, amortised: see nextSweepSize().
+      if (this.buckets.size > this.sweepAt) {
         for (const [k, v] of this.buckets) if (v.resetMs <= now) this.buckets.delete(k);
+        this.sweepAt = nextSweepSize(this.buckets.size);
       }
       return fresh;
     }
@@ -1890,6 +1905,7 @@ export function loginThrottle(opts: LoginThrottleOptions = {}): Hooks {
     SHARED_LOGIN_THROTTLE_BUCKETS.set(groupId, slowdownBuckets);
   }
 
+  let sweepAt = MEMORY_SWEEP_FLOOR;
   const enforce = async (ctx: RateLimitContext) => {
     const now = Date.now();
     const key = `${groupId}:${keyGenerator(ctx)}`;
@@ -1897,13 +1913,15 @@ export function loginThrottle(opts: LoginThrottleOptions = {}): Hooks {
     if (!bucket || bucket.resetMs <= now) {
       bucket = { count: 0, resetMs: now + windowMs };
       slowdownBuckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (slowdownBuckets.size > 10_000) {
-      for (const [bucketKey, value] of slowdownBuckets) {
-        if (value.resetMs <= now) slowdownBuckets.delete(bucketKey);
+      // Sweep only when a bucket was added, and amortised: see nextSweepSize().
+      if (slowdownBuckets.size > sweepAt) {
+        for (const [bucketKey, value] of slowdownBuckets) {
+          if (value.resetMs <= now) slowdownBuckets.delete(bucketKey);
+        }
+        sweepAt = nextSweepSize(slowdownBuckets.size);
       }
     }
+    bucket.count += 1;
     if (bucket.count > delayAfter && delayMs > 0 && maxDelayMs > 0) {
       const delay = Math.min(maxDelayMs, (bucket.count - delayAfter) * delayMs);
       if (delay > 0) await wait(delay);
