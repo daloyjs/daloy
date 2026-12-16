@@ -3,7 +3,7 @@
   "specifiers": {
     "jsr:@std/assert@1": "1.0.19",
     "jsr:@std/internal@^1.0.12": "1.0.14",
-    "npm:@daloyjs/core@^1.25.0": "1.25.0",
+    "npm:@daloyjs/core@^1.26.0": "1.26.0",
     "npm:zod@^4.6.6": "4.6.7"
   },
   "jsr": {
@@ -18,8 +18,8 @@
     }
   },
   "npm": {
-    "@daloyjs/core@1.25.0": {
-      "integrity": "sha512-LHiM2aXUTkZiz+2j+1oOM18GINNJk784vMaLdgllylBtV0Nt+jp3lDnVUzaRJa0qRy1agAmlxtv4uNSmABDORg==",
+    "@daloyjs/core@1.26.0": {
+      "integrity": "sha512-BMzIgPUOLSybklLmiVMjSiOLtcXIHFbhcZnJHFGJZ00+sT3iwP+p7llurPIYMEwWrCAPvHwFf4g9N1QzNSFXZA==",
       "bin": true
     },
     "zod@4.6.7": {
@@ -28,7 +28,7 @@
   },
   "workspace": {
     "dependencies": [
-      "npm:@daloyjs/core@^1.25.0",
+      "npm:@daloyjs/core@^1.26.0",
       "npm:zod@^4.6.6"
     ]
   }
