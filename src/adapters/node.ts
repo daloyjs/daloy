@@ -66,7 +66,15 @@ export interface NodeServerOptions {
    * to disable timeouts entirely. Default: 30000.
    */
   connectionTimeoutMs?: number;
-  /** Drain timeout for graceful shutdown. Default: 10000. */
+  /**
+   * Budget for the whole graceful shutdown, in milliseconds. In-flight
+   * requests get this long to finish; connections that are owed nothing (idle,
+   * or a request head that never finished arriving) are closed at once, and
+   * whatever is still open when the budget runs out is closed too, so
+   * `close()` settles and the process exits within about this long. Keep it
+   * below the platform's kill timeout (Docker's default is 10 seconds).
+   * Default: 10000.
+   */
   shutdownTimeoutMs?: number;
   /** Listen for SIGTERM/SIGINT and shut down. Default: true. */
   handleSignals?: boolean;
@@ -102,6 +110,17 @@ export interface NodeServerOptions {
    * unset for Node's default (unbounded). Default: unset.
    */
   maxConnections?: number;
+  /**
+   * Length of the kernel queue of connections that have completed the TCP
+   * handshake and are waiting for the server to accept them, forwarded to
+   * `server.listen()`. Node's default is 511; the operating system caps the
+   * value (`net.core.somaxconn` on Linux). When more connections arrive at
+   * once than the queue holds, the extra ones are dropped or reset before the
+   * server sees them, so raise it for services that take reconnect storms
+   * (thousands of clients or load-balancer connections opening together).
+   * Must be a positive integer. Default: Node's (511).
+   */
+  backlog?: number;
   /**
    * When true, honor `x-forwarded-proto` and `x-forwarded-host` headers when
    * constructing the request URL. Enable this only when running behind a
@@ -213,6 +232,9 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
   ) {
     throw new TypeError("serve(): bufferedBodyBudgetBytes must be a finite non-negative number");
   }
+  if (opts.backlog !== undefined && !(Number.isInteger(opts.backlog) && opts.backlog > 0)) {
+    throw new TypeError("serve(): backlog must be a positive integer");
+  }
   // Declared bytes still available for in-progress pre-buffers.
   let bufferBudgetFree = opts.bufferedBodyBudgetBytes ?? DEFAULT_BUFFERED_BODY_BUDGET_BYTES;
   const connectionTimeoutMs = opts.connectionTimeoutMs ?? 30_000;
@@ -247,6 +269,13 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     // `server.maxHeadersCount` instead of rejecting the request (llhttp
     // semantics — verified live against Node 24). See
     // {@link isAtOrOverParserHeaderCap}. Cost: two property reads + compare.
+    // A socket whose write side is closed is only being drained after a
+    // `Connection: close` answer (see closeAfterUnreadBody). Never run a
+    // request pipelined behind it: its response could not be delivered.
+    if (req.socket.writableEnded) {
+      req.socket.destroy();
+      return;
+    }
     const headerCap = server.maxHeadersCount ?? 0;
     if (isAtOrOverParserHeaderCap(req, headerCap)) {
       writeHeadersTooLarge(res, headerCap);
@@ -265,16 +294,7 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
         headers["transfer-encoding"] !== undefined ||
         (declaredLength !== undefined && declaredLength !== "0")
       ) {
-        res.setHeader("connection", "close");
-        // Destroying at once would reset the connection while the client is
-        // still sending, and a reset can discard the response it has not read
-        // yet. Give it a moment to read the answer and close, then cut it off.
-        res.once("finish", () => {
-          const socket = req.socket;
-          const timer = setTimeout(() => socket.destroy(), UNREAD_BODY_GRACE_MS);
-          timer.unref?.();
-          socket.once("close", () => clearTimeout(timer));
-        });
+        closeAfterUnreadBody(req, res);
       }
       dispatchToApp(app, req, res, trustProxy, undefined, onBodyPull);
       return;
@@ -401,7 +421,15 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     });
   }
   const requestedPort = opts.port ?? 3000;
-  server.listen(requestedPort, opts.hostname ?? "0.0.0.0");
+  if (opts.backlog === undefined) server.listen(requestedPort, opts.hostname ?? "0.0.0.0");
+  else server.listen(requestedPort, opts.hostname ?? "0.0.0.0", opts.backlog);
+  // Open sockets, tracked per connection (never per request) so shutdown can
+  // close the ones that are owed nothing; see close().
+  const openSockets = new Set<Duplex>();
+  server.on("connection", (socket) => {
+    openSockets.add(socket);
+    socket.once("close", () => openSockets.delete(socket));
+  });
   // Kill idle keep-alive sockets immediately when draining begins.
   // In-flight requests keep their socket because Node's
   // `closeIdleConnections()` is a no-op for sockets with an in-flight request.
@@ -410,18 +438,49 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     if (typeof s.closeIdleConnections === "function") {
       s.closeIdleConnections();
     }
+    // A body still arriving can only be answered `503` now, so answer it
+    // without waiting for the rest.
+    for (const pending of stalledBuffers) pending.stall();
   });
   let closed = false;
   const close = async () => {
     if (closed) return;
     closed = true;
-    await app.shutdown(opts.shutdownTimeoutMs ?? 10_000);
-    clearInterval(stallSweep);
+    const budgetMs = opts.shutdownTimeoutMs ?? 10_000;
+    const deadline = Date.now() + budgetMs;
+    await app.shutdown(budgetMs);
     for (const sock of wsSockets) sock.destroy();
     wsSockets.clear();
-    await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve()))
-    );
+    await new Promise<void>((resolve, reject) => {
+      let force: ReturnType<typeof setTimeout> | undefined;
+      server.close((err) => {
+        clearTimeout(force);
+        clearInterval(stallSweep);
+        if (err) reject(err);
+        else resolve();
+      });
+      // `server.close()` closes idle connections and waits for the rest, and
+      // it also stops Node's header and request timeout checks. A client
+      // holding a half-sent request head would then keep the process alive
+      // until the platform kills it. That connection is owed nothing (were
+      // the request ever completed it would be answered `503`), so close it.
+      for (const socket of openSockets) {
+        if (!owesResponse(socket)) socket.destroy();
+      }
+      // The rest have a response still being written. They get what is left
+      // of the shutdown budget, and then they are closed as well.
+      force = setTimeout(
+        () => {
+          if (openSockets.size === 0) return;
+          app.log.warn(
+            { connections: openSockets.size },
+            "DaloyJS shutdown budget spent; closing the remaining connections"
+          );
+          for (const socket of openSockets) socket.destroy();
+        },
+        Math.max(0, deadline - Date.now())
+      );
+    });
   };
   if (opts.handleSignals !== false) {
     const onSignal = (sig: string) => {
@@ -439,6 +498,21 @@ export function serve(app: App, opts: NodeServerOptions = {}): NodeServerHandle 
     },
     close,
   };
+}
+
+/**
+ * Whether `socket` still has something coming from this server: a request
+ * head has arrived and its response is not finished, or the socket is
+ * already closing on its own (the lingering close after an early answer).
+ * Reads `socket._httpMessage`, the response node:http keeps on a socket while
+ * one is outstanding.
+ *
+ * @param socket - An open connection of the HTTP server.
+ * @returns `false` for a connection shutdown may close at once.
+ */
+function owesResponse(socket: Duplex): boolean {
+  if (socket.writableEnded) return true;
+  return (socket as { _httpMessage?: unknown })._httpMessage != null;
 }
 
 /**
@@ -528,6 +602,54 @@ interface PendingBuffer {
 type PendingBufferSet = Set<PendingBuffer>;
 
 /**
+ * Close the connection after a response that leaves request bytes unread: the
+ * app answered while the body was still arriving (an early `401`, `413`,
+ * `408`, ...), or a GET/HEAD declared a body nobody reads.
+ *
+ * Left alone, Node keeps the socket and drains the rest of the upload, however
+ * slowly it comes. Marking the response `Connection: close` stops that, but
+ * Node then destroys the socket the moment the response is flushed, and
+ * closing with request bytes unread sends a TCP reset. A reset can make a
+ * client discard the response it has not read yet (it sees "connection reset"
+ * instead of the `413`).
+ *
+ * So this is a lingering close: the write side is closed (the client gets the
+ * response, then FIN), incoming bytes keep being discarded, and the socket is
+ * destroyed after {@link UNREAD_BODY_GRACE_MS} or as soon as the client closes.
+ * `handleRequest` refuses any request pipelined behind it on that socket. When
+ * the whole body has arrived by the time the response is flushed there is
+ * nothing unread, and the socket closes at once as Node would do itself.
+ *
+ * @param req - The request whose body is not (or not yet) fully received.
+ * @param res - The response about to be written; headers must not be sent yet.
+ */
+function closeAfterUnreadBody(req: IncomingMessage, res: ServerResponse): void {
+  if (res.headersSent) return;
+  res.setHeader("connection", "close");
+  const socket = req.socket;
+  // Once the response is out Node discards the rest of the body without
+  // ending or failing the request stream, so a body read the app left running
+  // (one its deadline gave up on, say) would wait forever and keep the
+  // request's concurrency slot. Fail the stream when the connection is gone.
+  socket.once("close", () => {
+    if (!req.destroyed) req.destroy();
+  });
+  // Node calls `socket.destroySoon()` once a `Connection: close` response has
+  // finished. Stand in for that one call on this one socket.
+  socket.destroySoon = () => {
+    delete (socket as { destroySoon?: () => void }).destroySoon;
+    if (req.complete) {
+      socket.destroySoon();
+      return;
+    }
+    socket.end();
+    const timer = setTimeout(() => socket.destroy(), UNREAD_BODY_GRACE_MS);
+    timer.unref?.();
+    socket.once("close", () => clearTimeout(timer));
+  };
+}
+
+/**
  * Read a declared-length request body into one `Uint8Array` before the app is
  * invoked (the Node POST fast path).
  *
@@ -545,29 +667,6 @@ type PendingBufferSet = Set<PendingBuffer>;
  * @throws Rejects when the client sends more than `expected` bytes or the
  *   request errors or aborts.
  */
-/**
- * The app answered while the request body was still arriving (an early `401`,
- * `413`, `408`, ...). Node would otherwise keep the socket and drain the rest
- * of the upload, however slowly it comes, until its own connection timeout.
- * Mark the response `Connection: close` and, once it is flushed, give the
- * client {@link UNREAD_BODY_GRACE_MS} to read it before the socket is cut.
- *
- * @param req - The request whose body was not fully received.
- * @param res - The response about to be written; headers must not be sent yet.
- */
-function closeAfterUnreadBody(req: IncomingMessage, res: ServerResponse): void {
-  if (res.headersSent) return;
-  res.setHeader("connection", "close");
-  res.once("finish", () => {
-    // A handler that streamed the request while responding has read it all.
-    if (req.complete) return;
-    const socket = req.socket;
-    const timer = setTimeout(() => socket.destroy(), UNREAD_BODY_GRACE_MS);
-    timer.unref?.();
-    socket.once("close", () => clearTimeout(timer));
-  });
-}
-
 function bufferRequestBody(
   req: IncomingMessage,
   expected: number,
@@ -1427,7 +1526,7 @@ function hasDuplicateSingletonHeader(rawHeaders: readonly string[]): boolean {
   return host > 1 || contentLength > 1 || transferEncoding > 1;
 }
 
-/** How long a client whose request body was left unread gets to read the response before the socket is destroyed. */
+/** How long a lingering close keeps discarding a client's unread request bytes before the socket is destroyed. */
 const UNREAD_BODY_GRACE_MS = 1_000;
 
 /** How long a peer gets to complete the close handshake before the socket is destroyed. */

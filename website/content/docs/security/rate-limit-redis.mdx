@@ -73,6 +73,8 @@ On **edge runtimes** (Cloudflare Workers, Fastly Compute), prefer the platform's
 
 `rateLimit()` accepts any object implementing the `RateLimitStore` contract, so each of these platforms can be wired up in a few lines using the same middleware. The Redis adapter shown below is the most common case.
 
+Two rules for a store you write yourself. `hit()` must return a new `{ count, resetMs }` object for each call, never a record you keep updating: the limiter reads the result after an `await`, and a shared object would show every request in a burst the final count. And if `hit()` throws, the request is refused with `503 Service Unavailable`, so decide inside the store whether an outage should fail open (return a count of `1`) or fail closed (throw).
+
 ## Install your Redis client
 
 DaloyJS does not bundle a Redis client. Pick whichever is already in your stack. There are first-class adapters for the two most common options.
@@ -168,7 +170,7 @@ For credential-entry routes, register `loginThrottle()` (or an IP/raw-header key
 
 By default the store is **fail-open**: if Redis throws (network blip, restart), the request is treated as if it were the only one in the window. That keeps your API available during a Redis outage at the cost of temporarily losing the limit.
 
-Pass `onError` to change the behavior: return `"fail-closed"` to surface the error and reject the request, or hook the error into your structured logger:
+Pass `onError` to change the behavior: return `"fail-closed"` to reject the request with `503 Service Unavailable` (`cache-control: no-store`, so a client or load balancer can treat it as a retryable outage), or hook the error into your structured logger. The Redis error is logged as the `cause` of the `503`. For limiters in front of login, password reset and other credential endpoints, fail-closed is the safer choice: fail-open turns the limit off for as long as Redis is down.
 
 ```ts
 // logger here is your app's structured logger (e.g. createLogger()).
@@ -199,7 +201,7 @@ const redis = createClient({
 });
 ```
 
-With those options a Redis outage resolves in milliseconds: fail-open allows the request immediately, fail-closed rejects it with a `500` immediately. Without them you get the same decision eventually, after a long stall on every request.
+With those options a Redis outage resolves in milliseconds: fail-open allows the request immediately, fail-closed rejects it with a `503` immediately. Without them you get the same decision eventually, after a long stall on every request.
 
 ## Custom Redis clients
 

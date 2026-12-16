@@ -8581,6 +8581,17 @@ function serializeErr(err: unknown): Record<string, unknown> {
     ) {
       return { name: err.name, message: err.message };
     }
+    const cause = (err as { cause?: unknown }).cause;
+    if (cause instanceof Error) {
+      // One level: enough to show what a wrapped failure (a store outage
+      // answered as 503, say) actually was.
+      return {
+        name: err.name,
+        message: err.message,
+        stack: err.stack,
+        cause: { name: cause.name, message: cause.message, stack: cause.stack },
+      };
+    }
     return { name: err.name, message: err.message, stack: err.stack };
   }
   return { value: String(err) };

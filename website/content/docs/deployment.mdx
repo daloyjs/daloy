@@ -168,6 +168,10 @@ spec:
 
 The Node adapter installs SIGTERM/SIGINT handlers by default. DaloyJS stops accepting new requests (returning 503) and waits up to `shutdownTimeoutMs` for in-flight requests to drain.
 
+`shutdownTimeoutMs` bounds the whole shutdown. Idle connections and half-sent request heads are closed immediately, a request whose body is still arriving is answered `503`, and anything still open when the budget runs out is closed (a warning is logged with the count), so the process exits within about that long. Keep it below the platform's kill timeout: Docker's default stop timeout is 10 seconds, the same as the default budget, so either lower `shutdownTimeoutMs` or raise `stop_grace_period`.
+
+**Take the instance out of the load balancer before it gets SIGTERM.** Measured with nginx in front of three replicas at about 1,000 requests per second, restarting each replica in turn: with a bare restart, 0.3–0.4% of requests during the run were answered the `503` above (clean, with `Retry-After`, and no payment was lost or run twice when the client retried with its `Idempotency-Key`); with the replica marked `down` in the upstream two seconds before the restart, not one request failed. On Kubernetes that is the `preStop` sleep shown above. With nginx alone, `proxy_next_upstream error timeout http_503;` lets nginx retry idempotent requests on another replica instead of passing the `503` on.
+
 ```ts
 const { close } = serve(app, {
   shutdownTimeoutMs: 15_000,
@@ -183,6 +187,7 @@ await app.shutdown(15_000);
 If you sit behind nginx / Caddy / a load balancer / a Kubernetes Ingress / a PaaS edge (Railway, Render, Fly, Heroku, Cloud Run), declare the proxy posture so DaloyJS resolves the real client IP and stops refusing forwarded requests:
 
 - Set `behindProxy: { hops: N }` on `new App({ ... })`, where `N` is the number of trusted proxy hops in front of the app (a single edge proxy is `1`. Cloudflare in front of one PaaS edge is `2`). In production an **unconfigured** posture makes DaloyJS return `500` on the first request carrying an `X-Forwarded-*` header, so a misconfigured chain cannot feed spoofable client IPs to `rateLimit()`, request-id propagation, or audit logs. Use `behindProxy: "none"` when the app faces the public internet directly.
+- `{ hops: N }` trusts the forwarded address from **whoever connects**. If a client can reach the app without going through the proxy (a flat VPC, a leaked origin address, a pod reachable from another namespace), it can send its own `X-Forwarded-For` and be counted as any address it likes, which defeats per-IP limits and bans. Either make the app unreachable except through the proxy (security group, network policy, private subnet), or declare the proxy's addresses instead: `behindProxy: { cidrs: ["10.0.1.0/24"] }` honours the forwarded address only when the connection comes from inside those ranges and uses the real peer address for everything else.
 - Once the posture is declared, `rateLimit()` keys on the resolved client IP automatically, no custom `keyGenerator` required.
 - `X-Forwarded-For` is read by default. Add `header: "forwarded"` for an RFC 7239 `Forwarded` proxy (Traefik, Caddy), or `header: "cf-connecting-ip"` behind Cloudflare, where the single-value header Cloudflare writes cannot be pre-populated by a client; see [which header carries the client address](/docs/api-reference/middleware#forwarded-header-source).
 - Make the LB's idle timeout **greater** than DaloyJS's `requestTimeoutMs`.

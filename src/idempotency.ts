@@ -32,7 +32,13 @@
  * @since 0.37.0
  */
 
-import { BadRequestError, ConflictError, HttpError, PayloadTooLargeError } from "./errors.js";
+import {
+  BadRequestError,
+  ConflictError,
+  HttpError,
+  PayloadTooLargeError,
+  ServiceUnavailableError,
+} from "./errors.js";
 import { isDisconnectResponse, markSchemaValidatedResponse } from "./internal-response.js";
 import { readResponseBodyUpTo } from "./internal-body.js";
 import { APP_BODY_LIMIT_HOOK, effectiveBodyReadCap, getAuthIdentity, hasReplayScopes } from "./internal-replay.js";
@@ -831,8 +837,17 @@ export function idempotency(opts: IdempotencyOptions = {}): Hooks {
       };
       (record as unknown as Record<symbol, unknown>)[RESERVATION_TOKEN] = token;
 
-      const reserveResult = store.reserve(storeKey, record, ttlMs);
-      const existing = isPromiseLike(reserveResult) ? await reserveResult : reserveResult;
+      let existing: IdempotencyRecord | null;
+      try {
+        const reserveResult = store.reserve(storeKey, record, ttlMs);
+        existing = isPromiseLike(reserveResult) ? await reserveResult : reserveResult;
+      } catch (err) {
+        // The key could not be reserved, so the handler must not run (it could
+        // run twice). That is a store outage: `503`, retryable, never cached.
+        const unavailable = new ServiceUnavailableError();
+        (unavailable as { cause?: unknown }).cause = err;
+        throw unavailable;
+      }
 
       if (existing) {
         if (existing.fingerprint !== fingerprint) {

@@ -1964,12 +1964,11 @@ test("wsRateLimit() never echoes store error text to the client", async () => {
   });
   const request = new Request("http://127.0.0.1/session");
   const wsCtx = { params: {}, query: {}, headers: {}, state: {} } as any;
-  // Unhappy path: a non-HTTP failure is rethrown (adapters log it and write a
-  // generic 500) instead of being rendered with its raw message.
-  await assert.rejects(
-    () => Promise.resolve(gate(request, wsCtx)),
-    (err: Error) => err.message === secret
-  );
+  // Unhappy path: a store failure is a dependency outage, answered `503`
+  // with no trace of the store's own error text.
+  const outage = (await gate(request, wsCtx)) as Response;
+  assert.equal(outage.status, 503);
+  assert.doesNotMatch(await outage.text(), /s3cr3t|10\.0\.3\.7|ECONNREFUSED/);
 
   // An HttpError 5xx is rendered with its detail scrubbed even without NODE_ENV.
   const prevEnv = process.env.NODE_ENV;
@@ -1992,13 +1991,13 @@ test("wsRateLimit() never echoes store error text to the client", async () => {
     if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
   }
 
-  // Over Node the upgrade gets the adapter's generic 500.
+  // Over Node the upgrade is refused with that 503.
   const app = new App({ logger: false });
   app.ws("/session", { beforeUpgrade: gate, open: () => {} });
   const handle = await startApp(app);
   try {
     const port = (handle.server.address() as AddressInfo).port;
-    assert.equal(await rawUpgrade(port, "/session", {}), 500);
+    assert.equal(await rawUpgrade(port, "/session", {}), 503);
   } finally {
     await handle.close();
   }

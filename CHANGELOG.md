@@ -19,6 +19,11 @@ For the forward-looking plan and the full thematic release log, see
 
 ### Added
 
+- **Node adapter: `serve({ backlog })`.** Sets the queue of connections waiting
+  to be accepted, which `serve()` previously left at Node's default of 511.
+  With more simultaneous connections than the queue holds, the extra ones are
+  reset before the server sees them (about 490 of 2,000 in a burst test).
+
 - **Node adapter: `serve({ bufferedBodyBudgetBytes })` caps the memory held in
   request bodies read ahead of authentication.** The small-body fast path reads
   a body before any hook runs, and nothing bounded the total: 4,000
@@ -31,6 +36,52 @@ For the forward-looking plan and the full thematic release log, see
   leaves the bytes unread. No request is refused; over budget it is only slower.
   The same 4,000-connection attack now peaks at about 175 MB and every
   connection gets its `401`.
+
+### Changed
+
+- **A rate-limit or idempotency store that fails answers `503`, not `500`.**
+  When `rateLimit()`'s store throws (a fail-closed `redisRateLimitStore()`
+  during a Redis outage, or a custom store) or `idempotency()` cannot reserve a
+  key, the request is refused with `503 Service Unavailable` and
+  `cache-control: no-store`, and the handler does not run. The underlying
+  error is logged as the `cause` of the `503`. Clients and load balancers can
+  now tell a dependency outage from an application error.
+
+### Fixed
+
+- **Node adapter: an early answer to an unfinished upload reaches the client.**
+  The close added in 1.26.1 for early `401`/`413`/`408` answers destroyed the
+  socket as soon as the response was flushed, not after the intended grace.
+  Closing with request bytes unread resets the connection, and a client still
+  uploading saw "connection reset" instead of the response (every time, in a
+  test where the client read 300 ms late). It is now a lingering close: the
+  send side is closed after the response, incoming bytes are discarded for up
+  to one second, then the socket is destroyed. A request pipelined behind such
+  a response is not run. The same applies to a GET or HEAD that declares a body.
+- **Shutdown always finishes inside `shutdownTimeoutMs` (Node and Deno).**
+  The Node adapter's `close()` waited on `server.close()` with no bound, and
+  `server.close()` also stops Node's header and request timeout checks, so one
+  client holding a half-sent request at SIGTERM kept the process alive until
+  the platform killed it (still running after 20 s in a test). Now connections
+  that are owed nothing (idle, or a request head that never finished) are
+  closed at once, a body still arriving is answered `503` immediately, and
+  whatever is still open when the budget runs out is closed with a warning
+  logged. On Deno, `shutdown()` waits for the graceful stop only for what is
+  left of the budget, and a signal-triggered shutdown now exits the process
+  afterwards, as on Node and Bun.
+- **A request that timed out mid-upload is released when its connection
+  closes.** After the `408`, Node discards the rest of the body without ending
+  the request stream, so the framework's abandoned body read never settled and
+  the request kept its in-flight count and any `concurrencyLimit()` slot for
+  ten times `requestTimeoutMs` (five minutes at the default). The stream is
+  now failed when the connection closes.
+- **In-memory rate limiter: requests processed in the same tick are counted
+  one by one.** The store returned its live counter and the limiter read it
+  after an `await`, so requests whose hits landed together all saw the final
+  count. A burst was admitted below the limit, never above it: 200 concurrent
+  requests against a limit of 5 admitted 1 on Deno, and 0 of 50 when an awaited
+  hook preceded the limiter on Node. Each hit now gets its own snapshot; the
+  `RateLimitStore` contract documents that custom stores must do the same.
 
 ## [1.26.1] - 2026-12-16
 

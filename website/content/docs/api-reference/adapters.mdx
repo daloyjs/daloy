@@ -53,6 +53,7 @@ interface NodeServerOptions {
   maxConnections?:       number;   // cap concurrent sockets (admission control); default: unset (unbounded)
   bufferedBodyMaxBytes?: number;   // default: 256 KiB (pre-buffer threshold for POST hot path)
   bufferedBodyBudgetBytes?: number; // default: 32 MiB (total held in pre-buffered bodies at once)
+  backlog?:              number;   // default: Node's 511 (pending-connection queue passed to listen())
 }
 interface NodeServerHandle { server: Server; port: number; close(): Promise<void> }
 

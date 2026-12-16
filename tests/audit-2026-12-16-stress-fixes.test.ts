@@ -13,14 +13,34 @@
  *    buffers: 4,000 unauthenticated 64 KiB bodies got a 256 MB container
  *    OOM-killed. `bufferedBodyBudgetBytes` caps it; over budget, the body is
  *    left on the socket until the app reads it.
+ * 4. The early-answer close added for finding 2 destroyed the socket the moment
+ *    the response was flushed (Node does that for `Connection: close`), not
+ *    after the intended grace. Closing with request bytes unread resets the
+ *    connection, and a client still uploading lost the `401` / `413` it was
+ *    sent. It is now a lingering close.
+ * 5. `serve()` could not raise Node's listen backlog of 511, so a burst of
+ *    more simultaneous connections than that was partly reset before accept.
+ * 6. (Deno run) The in-memory rate-limit store returned its live bucket. The
+ *    limiter reads it after an `await`, so requests whose hits landed in the
+ *    same tick all saw the final count: 200 concurrent calls against a limit
+ *    of 5 admitted 1 on Deno, and 0 of 50 in the same-tick case below.
+ * 8. (rolling-restart run) `close()` waited on `server.close()` with no bound,
+ *    and `server.close()` stops Node's header/request timeout checks: one
+ *    client holding a half-sent request kept the process alive until SIGKILL.
+ * 9. A request whose deadline answered mid-upload stayed "in flight" for 10x
+ *    the timeout after its connection had closed, holding any concurrency slot.
+ * 7. (cluster run) A rate-limit or idempotency store that failed answered
+ *    `500`, the status of an application bug. It is a dependency outage: `503`.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { Server as HttpServer } from "node:http";
 import { connect } from "node:net";
 import { z } from "zod";
-import { App, MemoryAutoBanStore, bearerAuth, loginThrottle, rateLimit } from "../src/index.js";
+import { App, MemoryAutoBanStore, bearerAuth, idempotency, loginThrottle, rateLimit } from "../src/index.js";
 import { serve as serveNode } from "../src/adapters/node.js";
+import { serve as serveDeno } from "../src/adapters/deno.js";
 
 /**
  * Count full iterations started over any `Map` holding more than 10,000
@@ -79,6 +99,47 @@ test("rateLimit(): 14,000 distinct live keys cost a handful of sweeps, not one p
   assert.equal(third.status, 429);
   // And another caller is not affected by it.
   assert.equal((await app.request("/ping", { headers: { "x-k": "k8" } })).status, 200);
+});
+
+/** A limiter behind an awaited step, the way an auth lookup or session read precedes it. */
+function limitedBehindAwait(hooks: ReturnType<typeof rateLimit>): App {
+  const app = new App({ logger: false, secureHeaders: false });
+  app.use({ beforeHandle: async () => { await Promise.resolve(); return undefined; } });
+  app.use(hooks);
+  app.route({
+    method: "GET",
+    path: "/ping",
+    operationId: "pingBehindAwait",
+    responses: { 200: { description: "ok", body: z.object({ ok: z.boolean() }) as any } },
+    handler: async () => ({ status: 200 as const, body: { ok: true } }),
+  });
+  return app;
+}
+
+test("rateLimit(): requests processed in the same tick each get their own count", async () => {
+  const app = limitedBehindAwait(rateLimit({ windowMs: 60_000, max: 5, keyGenerator: () => "one-caller" }));
+  // 50 requests started together: their hits reach the store back to back.
+  const responses = await Promise.all(Array.from({ length: 50 }, () => app.request("/ping")));
+  const admitted = responses.filter((r) => r.status === 200);
+  // Before the fix every one of them read the bucket's final count (50) and all 50 got 429.
+  assert.equal(admitted.length, 5, "exactly the limit is admitted");
+  assert.equal(responses.filter((r) => r.status === 429).length, 45);
+  assert.deepEqual(
+    admitted.map((r) => r.headers.get("x-ratelimit-remaining")).sort(),
+    ["0", "1", "2", "3", "4"],
+    "each admitted request reports its own remaining budget"
+  );
+  // Unhappy path: the window is spent, so the next caller on that key is refused.
+  assert.equal((await app.request("/ping")).status, 429);
+});
+
+test("loginThrottle(): same-tick attempts are counted one by one, not all as the last", async () => {
+  const app = limitedBehindAwait(
+    loginThrottle({ groupId: "same-tick", windowMs: 60_000, max: 3, delayMs: 0, keyGenerator: () => "one-client" })
+  );
+  const responses = await Promise.all(Array.from({ length: 30 }, () => app.request("/ping")));
+  assert.equal(responses.filter((r) => r.status === 200).length, 3);
+  assert.equal(responses.filter((r) => r.status === 429).length, 27);
 });
 
 test("rateLimit(): expired buckets are still swept once the map outgrows the last sweep", async () => {
@@ -395,5 +456,366 @@ test("node adapter: bufferedBodyBudgetBytes must be a finite non-negative number
       () => serveNode(echoApp(), { port: 0, handleSignals: false, bufferedBodyBudgetBytes: bad }),
       /bufferedBodyBudgetBytes must be a finite non-negative number/
     );
+  }
+});
+
+// ---------- Node adapter: lingering close and listen backlog ----------
+
+test("node adapter: an early 401 half-closes and lingers so a client still uploading can read it", async () => {
+  const { handle, port } = await startServer(securedEchoApp(), { bufferedBodyBudgetBytes: 0 });
+  try {
+    const seen = await new Promise<{ text: string; respMs?: number; finMs?: number; errMs?: number; closeMs?: number }>(
+      (resolve) => {
+        const started = Date.now();
+        const out: { text: string; respMs?: number; finMs?: number; errMs?: number; closeMs?: number } = { text: "" };
+        // allowHalfOpen: keep our side open after the server's FIN, as an uploading client does.
+        const socket = connect({ port, host: "127.0.0.1", allowHalfOpen: true });
+        let pump: NodeJS.Timeout | undefined;
+        socket.on("connect", () => {
+          socket.write(postHead("/secure", 500_000) + '{"value":"aa');
+          pump = setInterval(() => { if (!socket.destroyed) socket.write("a".repeat(512)); }, 40);
+        });
+        socket.on("data", (c) => { out.respMs ??= Date.now() - started; out.text += c.toString("latin1"); });
+        socket.on("end", () => { out.finMs ??= Date.now() - started; });
+        socket.on("error", () => { out.errMs ??= Date.now() - started; });
+        socket.on("close", () => { out.closeMs ??= Date.now() - started; });
+        setTimeout(() => { clearInterval(pump); socket.destroy(); resolve(out); }, 2_600);
+      }
+    );
+    assert.match(seen.text, /^HTTP\/1\.1 401 /);
+    assert.match(seen.text, /connection: close/i);
+    assert.ok(seen.respMs !== undefined && seen.finMs !== undefined, "response then FIN");
+    assert.ok(seen.finMs - seen.respMs < 300, `write side closed right after the response (${seen.finMs - seen.respMs}ms)`);
+    // Before the fix the socket was destroyed with the response: the upload hit a reset within milliseconds.
+    const cut = Math.min(seen.errMs ?? Infinity, seen.closeMs ?? Infinity);
+    assert.ok(cut - seen.respMs >= 700, `upload kept being accepted during the grace (cut after ${cut - seen.respMs}ms)`);
+    assert.ok(cut - seen.respMs <= 2_000, `and the socket was cut once the grace ended (${cut - seen.respMs}ms)`);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("node adapter: a request pipelined behind a lingering close is never run", async () => {
+  const app = securedEchoApp();
+  let ran = 0;
+  app.route({
+    method: "POST",
+    path: "/count",
+    operationId: "countPipelined",
+    request: { body: z.object({ value: z.string() }).strict() as any },
+    responses: { 200: { description: "ok", body: z.object({ ran: z.number() }) as any } },
+    handler: async () => ({ status: 200 as const, body: { ran: ++ran } }),
+  });
+  const { handle, port } = await startServer(app, { bufferedBodyBudgetBytes: 0 });
+  try {
+    const rest = "a".repeat(300 - 12);
+    const body = JSON.stringify({ value: "x" });
+    const pipelined = postHead("/count", body.length, AUTH) + body;
+    // Unauthenticated upload is refused early; the client then finishes it and pipelines a valid request.
+    // allowHalfOpen keeps the client writing after the server's FIN, which is what reaches the parser.
+    const res = await new Promise<{ text: string }>((resolve) => {
+      const out = { text: "" };
+      const socket = connect({ port, host: "127.0.0.1", allowHalfOpen: true });
+      let sentRest = false;
+      socket.on("connect", () => socket.write(postHead("/secure", 300) + '{"value":"aa'));
+      socket.on("data", (c) => {
+        out.text += c.toString("latin1");
+        if (!sentRest) {
+          sentRest = true;
+          socket.write(rest + pipelined);
+        }
+      });
+      socket.on("error", () => {});
+      setTimeout(() => { socket.destroy(); resolve(out); }, 700);
+    });
+    assert.equal([...res.text.matchAll(/HTTP\/1\.1 /g)].length, 1, "exactly one response on the connection");
+    assert.match(res.text, /^HTTP\/1\.1 401 /);
+    assert.equal(ran, 0, "the pipelined handler did not run");
+    // The same request on its own connection is served: the route itself works.
+    const alone = await rawExchange(port, [[0, postHead("/count", body.length, AUTH + "Connection: close\r\n") + body]], 400);
+    assert.match(alone.text, /^HTTP\/1\.1 200 /);
+    assert.equal(ran, 1);
+  } finally {
+    await handle.close();
+  }
+});
+
+test("node adapter: serve({ backlog }) is passed to listen() and validated", async () => {
+  const proto = HttpServer.prototype as unknown as { listen: (...a: unknown[]) => unknown };
+  const calls: unknown[][] = [];
+  const inherited = proto.listen;
+  proto.listen = function patched(this: unknown, ...args: unknown[]) {
+    calls.push(args);
+    return inherited.apply(this, args);
+  };
+  try {
+    const withBacklog = await startServer(echoApp(), { backlog: 2_048 });
+    const without = await startServer(echoApp());
+    try {
+      assert.deepEqual(calls[0], [0, "127.0.0.1", 2_048]);
+      assert.deepEqual(calls[1], [0, "127.0.0.1"]);
+      const body = JSON.stringify({ value: "hello!" });
+      const res = await rawExchange(withBacklog.port, [[0, postHead("/echo", body.length, "Connection: close\r\n") + body]], 400);
+      assert.match(res.text, /^HTTP\/1\.1 200 /);
+    } finally {
+      await withBacklog.handle.close();
+      await without.handle.close();
+    }
+  } finally {
+    delete (proto as { listen?: unknown }).listen;
+  }
+  for (const bad of [0, -1, 1.5, Number.NaN, "511" as unknown as number]) {
+    assert.throws(
+      () => serveNode(echoApp(), { port: 0, handleSignals: false, backlog: bad }),
+      /backlog must be a positive integer/
+    );
+  }
+});
+
+// ---------- Store outages answer 503 ----------
+
+function captureLogs() {
+  const errors: Array<Record<string, unknown>> = [];
+  const noop = () => {};
+  const logger: Record<string, unknown> = {
+    error: (fields: Record<string, unknown>) => { errors.push(fields); },
+    warn: noop, info: noop, debug: noop, trace: noop, fatal: noop,
+  };
+  logger.child = () => logger;
+  return { errors, logger };
+}
+
+test("rateLimit(): a store that throws answers 503, not 500, and the cause is logged", async () => {
+  const { errors, logger } = captureLogs();
+  let down = false;
+  const counts = new Map<string, number>();
+  const app = new App({ logger: logger as never, secureHeaders: false });
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      max: 2,
+      keyGenerator: () => "k",
+      store: {
+        async hit(key: string, windowMs: number) {
+          if (down) throw new Error("ECONNREFUSED redis:6379");
+          const count = (counts.get(key) ?? 0) + 1;
+          counts.set(key, count);
+          return { count, resetMs: Date.now() + windowMs };
+        },
+      },
+    })
+  );
+  let handled = 0;
+  app.route({
+    method: "GET",
+    path: "/ping",
+    operationId: "pingStoreDown",
+    responses: { 200: { description: "ok", body: z.object({ ok: z.boolean() }) as any } },
+    handler: async () => { handled++; return { status: 200 as const, body: { ok: true } }; },
+  });
+  assert.equal((await app.request("/ping")).status, 200);
+  down = true;
+  const res = await app.request("/ping");
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(((await res.json()) as { type: string }).type, "https://daloyjs.dev/errors/service-unavailable");
+  assert.equal(handled, 1, "a request the limiter could not count never reaches the handler");
+  const logged = errors.at(-1)?.err as { name?: string; cause?: { message?: string } } | undefined;
+  assert.equal(logged?.name, "ServiceUnavailableError");
+  assert.match(String(logged?.cause?.message), /ECONNREFUSED/);
+  // Unhappy path stays intact once the store is back: the limit still applies.
+  down = false;
+  assert.equal((await app.request("/ping")).status, 200);
+  assert.equal((await app.request("/ping")).status, 429);
+});
+
+test("idempotency(): a failed reservation answers 503 and the handler does not run", async () => {
+  const { logger } = captureLogs();
+  const records = new Map<string, never>();
+  let down = true;
+  let handled = 0;
+  const app = new App({ logger: logger as never, secureHeaders: false });
+  app.route({
+    method: "POST",
+    path: "/pay",
+    operationId: "payStoreDown",
+    hooks: idempotency({
+      requireKey: true,
+      scope: () => "caller-1",
+      store: {
+        reserve(key: string, record: never) {
+          if (down) throw new Error("redis command timeout");
+          const existing = records.get(key);
+          if (existing) return existing;
+          records.set(key, record);
+          return null;
+        },
+        complete(key: string, record: never) { records.set(key, record); },
+        release(key: string) { records.delete(key); },
+      },
+    }),
+    request: { body: z.object({ amount: z.number() }).strict() as any },
+    responses: { 201: { description: "created", body: z.object({ n: z.number() }) as any } },
+    handler: async () => ({ status: 201 as const, body: { n: ++handled } }),
+  });
+  const send = () =>
+    app.request("/pay", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "key-1" },
+      body: JSON.stringify({ amount: 5 }),
+    });
+  const refused = await send();
+  assert.equal(refused.status, 503);
+  assert.equal(handled, 0, "no reservation, no handler run");
+  // Store back: the same key now runs once and replays.
+  down = false;
+  const first = await send();
+  const replay = await send();
+  assert.equal(first.status, 201);
+  assert.equal(replay.status, 201);
+  assert.equal(handled, 1);
+});
+
+// ---------- Shutdown is bounded ----------
+
+/** Open a socket, write `data`, and keep it open; resolves once connected and written. */
+async function hold(port: number, data: string) {
+  const socket = connect(port, "127.0.0.1");
+  let text = "";
+  socket.on("data", (c) => (text += c.toString("latin1")));
+  socket.on("error", () => {});
+  await once(socket, "connect");
+  if (data) socket.write(data);
+  await new Promise((r) => setTimeout(r, 60));
+  return { socket, text: () => text };
+}
+
+async function timeClose(handle: { close(): Promise<void> }): Promise<number> {
+  const started = Date.now();
+  await handle.close();
+  return Date.now() - started;
+}
+
+test("node adapter: a half-sent request head does not hold shutdown open", async () => {
+  const { handle, port } = await startServer(echoApp());
+  const held = await hold(port, "GET /nope HTTP/1.1\r\nHost: t\r\nX-Slow: 1\r\n");
+  const closed = once(held.socket, "close");
+  const took = await timeClose(handle);
+  // Before the fix this never settled (the test would hit its timeout).
+  assert.ok(took < 1_000, `close() took ${took} ms`);
+  await closed;
+  assert.equal(held.text(), "", "a connection owed nothing is closed, not answered");
+});
+
+test("node adapter: a body still arriving at shutdown is answered 503 at once", async () => {
+  const { handle, port } = await startServer(echoApp());
+  const held = await hold(port, postHead("/echo", 500) + '{"value":"');
+  const clientClosed = once(held.socket, "close");
+  const took = await timeClose(handle);
+  assert.ok(took < 1_500, `close() took ${took} ms`);
+  await clientClosed;
+  assert.match(held.text(), /^HTTP\/1\.1 503 /);
+  assert.match(held.text(), /connection: close/i);
+  held.socket.destroy();
+});
+
+function slowApp(handlerMs: number): App {
+  const app = new App({ logger: false, secureHeaders: false });
+  app.route({
+    method: "GET",
+    path: "/slow",
+    operationId: "slowShutdown",
+    public: true,
+    responses: { 200: { description: "ok", body: z.object({ ok: z.boolean() }) as any } },
+    handler: async () => {
+      await new Promise((r) => setTimeout(r, handlerMs));
+      return { status: 200 as const, body: { ok: true } };
+    },
+  });
+  return app;
+}
+
+test("node adapter: a request in flight at shutdown still completes inside the budget", async () => {
+  const { handle, port } = await startServer(slowApp(300), { shutdownTimeoutMs: 5_000 });
+  const held = await hold(port, "GET /slow HTTP/1.1\r\nHost: t\r\n\r\n");
+  const clientClosed = once(held.socket, "close");
+  const took = await timeClose(handle);
+  // The server side is closed; let the client finish reading what was sent.
+  await clientClosed;
+  assert.match(held.text(), /^HTTP\/1\.1 200 /, "the in-flight request was served, not cut");
+  assert.match(held.text(), /"ok":true/);
+  assert.ok(took >= 150 && took < 2_000, `close() took ${took} ms`);
+});
+
+test("node adapter: work that outlives shutdownTimeoutMs is cut at the budget and close() settles", async () => {
+  const { handle, port } = await startServer(slowApp(3_000), { shutdownTimeoutMs: 300 });
+  const held = await hold(port, "GET /slow HTTP/1.1\r\nHost: t\r\n\r\n");
+  const closed = once(held.socket, "close");
+  const took = await timeClose(handle);
+  assert.ok(took >= 250 && took < 1_500, `close() took ${took} ms`);
+  await closed;
+  assert.equal(held.text(), "", "the overdue request got no response");
+});
+
+test("node adapter: a request the deadline gave up on mid-upload stops counting once its connection closes", async () => {
+  const app = echoApp({ requestTimeoutMs: 300 });
+  const { handle, port } = await startServer(app);
+  const inflight = () => (app as unknown as { inflight: number }).inflight;
+  try {
+    // 1 MB declared: streaming path, the app's own body read is what stalls.
+    const res = await rawExchange(port, [[0, postHead("/echo", 1_000_000) + '{"value":"']], 1_800);
+    assert.match(res.text, /^HTTP\/1\.1 408 /);
+    assert.ok(res.closedMs !== undefined && res.closedMs < 1_700, "connection closed after the 408");
+    // Before the fix the read never settled: still 1 here, for 10x the timeout.
+    assert.equal(inflight(), 0);
+  } finally {
+    await handle.close();
+  }
+});
+
+// ---------- Deno: shutdown is bounded too ----------
+
+/** Minimal `Deno` stand-in whose graceful stop settles when `release()` is called. */
+function fakeDeno() {
+  let release = () => {};
+  const signals = new Map<string, () => void>();
+  const exits: number[] = [];
+  (globalThis as any).Deno = {
+    serve: () => ({ shutdown: () => new Promise<void>((resolve) => { release = resolve; }) }),
+    addSignalListener: (sig: string, fn: () => void) => signals.set(sig, fn),
+    removeSignalListener: (sig: string) => signals.delete(sig),
+    exit: (code: number) => { exits.push(code); },
+  };
+  return { signals, exits, release: () => release(), restore: () => { delete (globalThis as any).Deno; } };
+}
+
+test("deno adapter: shutdown() settles at the budget when a connection never closes", async () => {
+  const deno = fakeDeno();
+  try {
+    const handle = serveDeno(new App({ logger: false }), { shutdownTimeoutMs: 200, handleSignals: false });
+    const started = Date.now();
+    await handle.shutdown(); // the fake graceful stop never settles
+    const took = Date.now() - started;
+    assert.ok(took >= 150 && took < 1_500, `shutdown() took ${took} ms`);
+    assert.deepEqual(deno.exits, [], "a manual shutdown never exits the process");
+  } finally {
+    deno.restore();
+  }
+});
+
+test("deno adapter: a graceful stop that finishes in time is not delayed, and SIGTERM exits afterwards", async () => {
+  const deno = fakeDeno();
+  try {
+    serveDeno(new App({ logger: false }), { shutdownTimeoutMs: 5_000 });
+    const started = Date.now();
+    deno.signals.get("SIGTERM")!();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(deno.exits, [], "still waiting on the graceful stop");
+    deno.release();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(deno.exits, [0]);
+    assert.ok(Date.now() - started < 1_000);
+  } finally {
+    deno.restore();
   }
 });

@@ -116,9 +116,13 @@ serve(app, {
 });
 ```
 
-Pair it with `maxConnections` sized to your container. The budget bounds what the adapter buffers, but every open socket also costs kernel and runtime memory that no framework setting can reclaim: in a 256 MB container, 8,000 simultaneous uploads exhaust memory on a plain `node:http` server too.
+`shutdownTimeoutMs` (default 10 seconds) bounds the whole graceful shutdown: connections that are owed nothing are closed at once, in-flight requests get the budget, and whatever is still open at the end of it is closed so the process exits. See [graceful shutdown](/docs/deployment#graceful-shutdown).
 
-When the app answers before the whole body has arrived (an early `401`, `413` or `408`), the response carries `Connection: close` and the adapter destroys the socket one second after the response is flushed, rather than draining the rest of the upload.
+`backlog` sets the kernel queue of connections waiting to be accepted (Node's default is 511, and the OS caps it, `net.core.somaxconn` on Linux). When more connections open at the same instant than the queue holds, the extra ones are reset before the server ever sees them: 2,000 simultaneous connections against the default lost about 490. Raise it (`serve(app, { backlog: 4096 })`) for services that take reconnect storms.
+
+Pair the budget with `maxConnections` sized to your container. The budget bounds what the adapter buffers, but every open socket also costs kernel and runtime memory that no framework setting can reclaim: in a 256 MB container, 8,000 simultaneous uploads exhaust memory on a plain `node:http` server too.
+
+When the app answers before the whole body has arrived (an early `401`, `413` or `408`), the response carries `Connection: close` and the adapter does a lingering close rather than draining the rest of the upload: it closes its sending side as soon as the response is flushed, keeps discarding what the client is still sending for up to one second, then destroys the socket. Closing outright while request bytes are unread would reset the connection, and a client in the middle of an upload can then report "connection reset" instead of the `401` or `413` it was sent. A request pipelined behind such a response on the same connection is not run.
 
 Bodies above the threshold, or with no `Content-Length`, take the streaming path, where the adapter answers `100 Continue` only when the framework actually reads the body. There, an auth failure in `preBody` answers `401` without inviting the body at all.
 

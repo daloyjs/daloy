@@ -28,7 +28,11 @@ export interface DenoServeOptions {
   onError?: (err: unknown) => Response | Promise<Response>;
   /** Listen for SIGTERM/SIGINT and shut down. Default: true. */
   handleSignals?: boolean;
-  /** Drain timeout for graceful shutdown. Default: 10000. */
+  /**
+   * Budget for the whole graceful shutdown, in milliseconds: in-flight
+   * requests get this long, then the server is aborted so `shutdown()`
+   * settles even if a client is still holding a connection. Default: 10000.
+   */
   shutdownTimeoutMs?: number;
 }
 
@@ -61,6 +65,7 @@ export function serve(app: App, opts: DenoServeOptions = {}): DenoServerHandle {
         serve?: unknown;
         addSignalListener?: (sig: string, fn: () => void) => void;
         removeSignalListener?: (sig: string, fn: () => void) => void;
+        exit?: (code?: number) => never;
       };
     }
   ).Deno;
@@ -110,20 +115,26 @@ export function serve(app: App, opts: DenoServeOptions = {}): DenoServerHandle {
     return app.fetch(req);
   });
 
-  const onSignal = () => {
+  const onAbort = () => {
     void shutdown();
+  };
+  // On a signal, exit once shutdown has settled, as the Node and Bun adapters
+  // do: a connection a client is still holding would otherwise keep the
+  // process alive until the platform kills it.
+  const onSignal = () => {
+    void shutdown().then(() => D?.exit?.(0));
   };
   if (opts.handleSignals !== false && typeof D?.addSignalListener === "function") {
     D.addSignalListener("SIGTERM", onSignal);
     D.addSignalListener("SIGINT", onSignal);
   }
-  opts.signal?.addEventListener("abort", onSignal, { once: true });
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
 
   let stopped = false;
   const shutdown = async () => {
     if (stopped) return;
     stopped = true;
-    opts.signal?.removeEventListener("abort", onSignal);
+    opts.signal?.removeEventListener("abort", onAbort);
     if (opts.handleSignals !== false && typeof D?.removeSignalListener === "function") {
       D.removeSignalListener("SIGTERM", onSignal);
       D.removeSignalListener("SIGINT", onSignal);
@@ -134,9 +145,28 @@ export function serve(app: App, opts: DenoServeOptions = {}): DenoServerHandle {
     // fallback for runtimes that lack `HttpServer.shutdown()`: Deno 2.9 closes
     // the listener resource inside shutdown(), so aborting the same signal
     // afterwards throws BadResource.
-    await app.shutdown(opts.shutdownTimeoutMs ?? 10_000);
-    if (server.shutdown) await server.shutdown();
-    else controller.abort();
+    const budgetMs = opts.shutdownTimeoutMs ?? 10_000;
+    const deadline = Date.now() + budgetMs;
+    await app.shutdown(budgetMs);
+    if (!server.shutdown) {
+      controller.abort();
+      return;
+    }
+    // `server.shutdown()` waits for every open connection, including one whose
+    // client was answered early and never finished its upload. Wait for what
+    // is left of the budget and no longer, so shutdown always settles. (The
+    // listener is already closed by then; aborting it as well throws
+    // BadResource on Deno 2.9, so the stragglers are left to the exit below.)
+    let force: ReturnType<typeof setTimeout> | undefined;
+    const graceful = server.shutdown().then(
+      () => undefined,
+      () => undefined
+    );
+    const timedOut = new Promise<void>((resolve) => {
+      force = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+    });
+    await Promise.race([graceful, timedOut]);
+    clearTimeout(force);
   };
 
   return { shutdown };

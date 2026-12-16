@@ -186,6 +186,8 @@ const redisIdempotencyStore: IdempotencyStore = {
 app.use(idempotency({ store: redisIdempotencyStore }));
 ```
 
+If `reserve()` throws (the store is down or timing out), the request is refused with `503 Service Unavailable` and `cache-control: no-store`, and the handler does not run: without a reservation it could run twice. The store's error is logged as the `cause`. Give the client a short command timeout so an outage is answered quickly instead of holding each request until `requestTimeoutMs`.
+
 ## Client usage
 
 Clients generate a unique key per logical operation (a UUID is ideal) and reuse it across retries of that same operation:

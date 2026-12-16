@@ -7,7 +7,13 @@
 
 import type { Hooks, BaseContext, PreBodyContext } from "./types.js";
 import { assertCookieAttributes, readRequestCookie, serializeCookie } from "./cookie.js";
-import { TooManyRequestsError, ForbiddenError, InternalError } from "./errors.js";
+import {
+  TooManyRequestsError,
+  ForbiddenError,
+  InternalError,
+  ServiceUnavailableError,
+  HttpError,
+} from "./errors.js";
 import {
   isForbiddenObjectKey,
   parseBearerToken,
@@ -1339,6 +1345,11 @@ export interface RateLimitStore {
    * Record one request for `key` in the window of `windowMs` milliseconds
    * and return the updated `count` plus the window's absolute reset time
    * (`resetMs`, epoch milliseconds).
+   *
+   * Return a new object for each call, never a shared record you keep
+   * mutating: the limiter reads the result after an `await`, and a live
+   * reference would show every request processed in the same tick the final
+   * count, rejecting callers that were inside the limit.
    */
   hit(key: string, windowMs: number): Promise<{ count: number; resetMs: number }>;
 }
@@ -1486,6 +1497,19 @@ export function _resetSharedRateLimitStoresForTests(): void {
   SHARED_LOGIN_THROTTLE_BUCKETS.clear();
 }
 
+/**
+ * `503` for a request refused because a limiter's store failed. The original
+ * error rides along as `cause`, which the app's error log includes.
+ *
+ * @param cause - What the store threw.
+ * @returns The error to throw.
+ */
+function storeUnavailable(cause: unknown): ServiceUnavailableError {
+  const err = new ServiceUnavailableError();
+  (err as { cause?: unknown }).cause = cause;
+  return err;
+}
+
 /** Bucket count below which the in-memory stores never sweep. */
 const MEMORY_SWEEP_FLOOR = 10_000;
 
@@ -1505,18 +1529,20 @@ class MemoryStore implements RateLimitStore {
   async hit(key: string, windowMs: number) {
     const now = Date.now();
     const b = this.buckets.get(key);
+    // Return a snapshot, never the live bucket: the caller reads the result
+    // after an `await`, and hits from other requests processed in the same
+    // tick would otherwise all be seen as the final, highest count.
     if (!b || b.resetMs <= now) {
-      const fresh = { count: 1, resetMs: now + windowMs };
-      this.buckets.set(key, fresh);
+      const resetMs = now + windowMs;
+      this.buckets.set(key, { count: 1, resetMs });
       // Opportunistic cleanup of expired buckets, amortised: see nextSweepSize().
       if (this.buckets.size > this.sweepAt) {
         for (const [k, v] of this.buckets) if (v.resetMs <= now) this.buckets.delete(k);
         this.sweepAt = nextSweepSize(this.buckets.size);
       }
-      return fresh;
+      return { count: 1, resetMs };
     }
-    b.count++;
-    return b;
+    return { count: ++b.count, resetMs: b.resetMs };
   }
 }
 
@@ -1617,7 +1643,19 @@ export function rateLimit(opts: RateLimitOptions): Hooks {
 
   const enforce = async (ctx: RateLimitContext) => {
     const key = `${groupPrefix}${keyOf(ctx)}`;
-    const { count, resetMs } = await store.hit(key, opts.windowMs);
+    let hit: { count: number; resetMs: number };
+    try {
+      hit = await store.hit(key, opts.windowMs);
+    } catch (err) {
+      // The store could not count this request (a fail-closed Redis store
+      // during an outage, a custom store that threw). The request is refused
+      // either way; say `503` so clients and load balancers treat it as a
+      // retryable dependency outage instead of an application `500`. A store
+      // that throws an HttpError has chosen its own answer; keep it.
+      if (err instanceof HttpError) throw err;
+      throw storeUnavailable(err);
+    }
+    const { count, resetMs } = hit;
     const remaining = Math.max(0, opts.max - count);
     if (legacyHeaders) {
       ctx.set.headers.set("x-ratelimit-limit", String(opts.max));
