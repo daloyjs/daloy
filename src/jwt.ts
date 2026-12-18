@@ -365,6 +365,43 @@ function b64urlDecode(input: string): Uint8Array {
 const ENC = new TextEncoder();
 const DEC = new TextDecoder();
 
+/**
+ * Deepest `{`/`[` nesting accepted in a JWT header or payload. Real tokens
+ * nest a handful of levels (`realm_access.roles`, `cnf.jwk`); 32 leaves room.
+ */
+const MAX_JWT_JSON_DEPTH = 32;
+
+/**
+ * Reject JSON text nested deeper than {@link MAX_JWT_JSON_DEPTH} before it
+ * reaches `JSON.parse`. The header and payload are parsed ahead of the
+ * signature check, so this text comes from anyone who can send a request.
+ * Bounding it keeps a pathological document away from the engine's parser
+ * (see CVE-2026-143945 in Node.js 26 before 26.15.1), the same rule request
+ * bodies already get from `jsonMaxDepth`. One pass, no allocation.
+ *
+ * @param text - Decoded header or payload text.
+ * @param part - Which segment, for the error message.
+ * @throws {JwtError} `invalid_token` when the nesting is too deep.
+ */
+function assertShallowJwtJson(text: string, part: "header" | "payload"): void {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === 0x5c /* \ */) escaped = true;
+      else if (c === 0x22 /* " */) inString = false;
+    } else if (c === 0x22) inString = true;
+    else if (c === 0x7b /* { */ || c === 0x5b /* [ */) {
+      if (++depth > MAX_JWT_JSON_DEPTH) {
+        throw new JwtError("invalid_token", `jwt(): ${part} is nested too deeply.`);
+      }
+    } else if (c === 0x7d /* } */ || c === 0x5d /* ] */) depth--;
+  }
+}
+
 // JWT header/payload are attacker-controlled. Native JSON.parse already
 // assigns `__proto__` as an own property rather than mutating the prototype
 // chain, but the parsed objects often flow into user code that may do
@@ -1143,19 +1180,17 @@ async function verifyInternal(token: string, r: ResolvedVerifier): Promise<JwtVe
   let header: Record<string, unknown>;
   let payload: Record<string, unknown>;
   try {
-    header = JSON.parse(DEC.decode(b64urlDecode(headerB64)), jwtJsonReviver) as Record<
-      string,
-      unknown
-    >;
+    const headerText = DEC.decode(b64urlDecode(headerB64));
+    assertShallowJwtJson(headerText, "header");
+    header = JSON.parse(headerText, jwtJsonReviver) as Record<string, unknown>;
   } catch (err) {
     if (err instanceof JwtError) throw err;
     throw new JwtError("invalid_token", "jwt(): header is not valid JSON.");
   }
   try {
-    payload = JSON.parse(DEC.decode(b64urlDecode(payloadB64)), jwtJsonReviver) as Record<
-      string,
-      unknown
-    >;
+    const payloadText = DEC.decode(b64urlDecode(payloadB64));
+    assertShallowJwtJson(payloadText, "payload");
+    payload = JSON.parse(payloadText, jwtJsonReviver) as Record<string, unknown>;
   } catch (err) {
     if (err instanceof JwtError) throw err;
     throw new JwtError("invalid_token", "jwt(): payload is not valid JSON.");

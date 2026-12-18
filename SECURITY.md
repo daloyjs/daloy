@@ -143,6 +143,8 @@ Security fixes target the latest published minor of the current major line, plus
 | Latest `0.x` minor                     | No — end-of-life since `1.0.0` shipped                                 |
 | Pre-release tags (`-beta.N` / `-rc.N`) | No — upgrade to the stable release of that line                        |
 
+**Runtime advisory, 2026-12-17: Node.js 26 before 26.15.1.** CVE-2026-143945 is a memory-corruption flaw in `JSON.parse` in the V8 bundled with Node.js 26 (crash, and remote code execution under some conditions); Node.js 22 and 24 are not affected. It is a flaw in the runtime, and upgrading Node.js to 26.15.1 or later is the only fix. DaloyJS limits what reaches the engine but cannot repair it: request bodies, MCP and A2A messages, WebSocket JSON and pagination cursors are refused past `jsonMaxDepth` (default 50) before `JSON.parse` runs, and from the release after 1.26.1 JWT headers and payloads are refused past 32 levels. A handler that calls `ctx.request.json()` itself, or `JSON.parse` on anything it received, has no such check. The project's CI, release pipeline and template Dockerfiles run Node.js 24.
+
 `1.0.0` shipped on 2026-08-03, so "current major line" now means `1.x`, and the minimum 5-year support period described under [Support lifetime](#support-lifetime) runs from that date. The release candidates `1.0.0-rc.0` … `1.0.0-rc.9` are superseded by `1.0.0` and are not supported.
 
 ## Response Target

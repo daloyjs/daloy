@@ -190,6 +190,8 @@ assertCookieAttributes(opts: {
 <p><code>createJwtVerifier()</code> and <code>jwk()</code> are resource-server tools, and you should reach for them freely.{" "}<code>createJwtSigner()</code> is the exception on this page: minting a token is an <strong>authorization-server</strong> verb, so read the boundary below before you use it to log a human being in.</p>
 </AuthRole>
 
+The verifier parses a token's header and payload before it checks the signature, so that text comes from whoever sent the request. A segment nested deeper than 32 levels is refused as `invalid_token` without being handed to `JSON.parse`; real tokens nest a handful of levels.
+
 ```ts
 type JwtAlgorithm =
   | "HS256" | "HS384" | "HS512"

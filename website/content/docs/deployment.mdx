@@ -113,6 +113,8 @@ EXPOSE 3000
 CMD ["dist/server.js"]
 ```
 
+**Node.js 26: run 26.15.1 or later.** Every earlier 26.x release has a memory-corruption flaw in `JSON.parse` (CVE-2026-143945) that a remote caller can use to crash the process, and under some conditions run code. Node.js 24, which these images use, is not affected. DaloyJS refuses deeply nested JSON in request bodies and JWTs before it reaches the engine, but that only narrows the exposure; upgrading the runtime is the fix. Rebuild images from an updated base and restart every process.
+
 Pin each base image by digest in production (`node:24-bookworm@sha256:<digest>`) so a re-pushed tag cannot change what you build. Distroless has no shell, so there is no `HEALTHCHECK` line: let the platform probe `/healthz` over HTTP instead. Prefer a `HEALTHCHECK` baked into the image? The `create-daloy` container templates ship an Alpine variant with `tini` as PID 1, `STOPSIGNAL SIGTERM`, a `wget`-based `HEALTHCHECK`, and digest-pinned bases.
 
 ### Signed images + SBOM attestation [#signed-images-sbom-attestation]

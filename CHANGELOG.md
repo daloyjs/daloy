@@ -55,6 +55,20 @@ For the forward-looking plan and the full thematic release log, see
   error is logged as the `cause` of the `503`. Clients and load balancers can
   now tell a dependency outage from an application error.
 
+### Security
+
+- **JWT header and payload are bounded in nesting depth before `JSON.parse`.**
+  `createJwtVerifier()` (and so `jwk()`) parses both segments ahead of the
+  signature check, with text any caller can send, and until now with no
+  structural limit: a token whose header nested 11,000 levels deep fits under
+  the 16 KiB header cap and reached `JSON.parse`. Segments nested deeper than
+  32 levels are now refused as `invalid_token` first, the rule request bodies
+  already get from `jsonMaxDepth`. This matters on Node.js 26 before 26.15.1,
+  where `JSON.parse` on deeply nested malformed input corrupts memory
+  (CVE-2026-143945). It is defence in depth, not a fix for the runtime:
+  **if you run Node.js 26, upgrade to 26.15.1 or later.** Node.js 24 is not
+  affected.
+
 ### Fixed
 
 - **Node adapter: an early answer to an unfinished upload reaches the client.**
