@@ -17,6 +17,8 @@ For the forward-looking plan and the full thematic release log, see
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-18
+
 ### Added
 
 - **Node adapter: `serve({ backlog })`.** Sets the queue of connections waiting

@@ -75,7 +75,7 @@ export const BRAND_PROFILES = [
 ] as const;
 
 export const CORE_PACKAGE_VERSION =
-  process.env.NEXT_PUBLIC_CORE_PACKAGE_VERSION ?? "1.26.1";
+  process.env.NEXT_PUBLIC_CORE_PACKAGE_VERSION ?? "1.27.0";
 
 export const HOME_TITLE =
   "The First TypeScript REST API framework with comprehensive secure defaults, built for AI-assisted teams";
