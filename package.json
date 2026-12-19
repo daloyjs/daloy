@@ -1,7 +1,7 @@
 {
   "name": "@daloyjs/core",
   "version": "1.27.0",
-  "description": "DaloyJS is a runtime-portable, contract-first TypeScript web framework with built-in OpenAPI (Hey API), typed client generation, large-scale maintainability, and security-first defaults. Hono-grade portability, Elysia-grade DX, FastAPI-grade docs, Fastify-grade ops \u2014 distributed via pnpm.",
+  "description": "Security-first, runtime-portable TypeScript backend framework built for the AI era: core request hardening, refuse-to-boot production guards, default-deny route auth, zero runtime dependencies, and schema-enforced OpenAPI 3.1 + typed clients.",
   "type": "module",
   "publishConfig": {
     "access": "public"

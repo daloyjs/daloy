@@ -2,7 +2,7 @@
   <a href="https://daloyjs.dev">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://daloyjs.dev/assets/banner-x-1500x500.png">
-      <img alt="DaloyJS — Contract-first REST APIs for Node · Bun · Deno · Workers · Edge" src="https://daloyjs.dev/assets/banner-light-1280x426.png" width="100%">
+      <img alt="DaloyJS — Security-first TypeScript backend framework for Node · Bun · Deno · Workers · Edge" src="https://daloyjs.dev/assets/banner-light-1280x426.png" width="100%">
     </picture>
   </a>
 </p>
@@ -16,7 +16,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13058/badge)](https://www.bestpractices.dev/projects/13058)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/daloyjs/daloy/badge)](https://securityscorecards.dev/viewer/?uri=github.com/daloyjs/daloy)
 
-> A contract-first TypeScript REST API framework built for AI-assisted teams. DaloyJS ships secure defaults and refuses to start in production on the misconfigurations it knows about. It has zero runtime dependencies and a hardened, provenance-signed publish pipeline. No framework can make an app fully secure or stop every supply-chain attack; DaloyJS documents what is on by default, what you must turn on, and the risks that remain.
+> A security-first, runtime-portable TypeScript backend framework built for the AI era. DaloyJS enforces core request hardening by default, refuses to start in production on known security misconfigurations, supports default-deny route auth, and ships with zero runtime dependencies and a provenance-signed publish pipeline. Strict route schemas enforce ingress and egress boundaries (and emit OpenAPI 3.1 + typed clients automatically). No framework makes an app completely immune to every attack; DaloyJS documents what is on by default, what you turn on, and the risks that remain.
 
 **[Documentation](https://daloyjs.dev/docs)** · [Getting started](https://daloyjs.dev/docs/getting-started) · [Why DaloyJS](https://daloyjs.dev/docs/why-daloyjs) · [Feature inventory](https://daloyjs.dev/docs/features) · [Changelog](CHANGELOG.md)
 
