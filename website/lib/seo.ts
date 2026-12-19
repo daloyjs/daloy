@@ -78,20 +78,20 @@ export const CORE_PACKAGE_VERSION =
   process.env.NEXT_PUBLIC_CORE_PACKAGE_VERSION ?? "1.27.0";
 
 export const HOME_TITLE =
-  "The First TypeScript REST API framework with comprehensive secure defaults, built for AI-assisted teams";
+  "The Security-First TypeScript Backend Framework Built for the AI Era";
 
 /**
  * Short `<title>` for the home page (`· DaloyJS` is appended). Search results
  * cut titles at about 60 characters, so {@link HOME_TITLE}, the full tagline,
  * stays on the hero, the OG card and the JSON-LD name instead.
  */
-export const HOME_DOCUMENT_TITLE = "The First secure-by-default TypeScript REST API";
+export const HOME_DOCUMENT_TITLE = "Security-First TypeScript Backend Framework";
 
 export const HOME_DESCRIPTION =
-  "Secure defaults, production refuse-to-boot checks for known misconfigurations, zero runtime dependencies, and OpenAPI 3.1 typed clients from one route contract.";
+  "Core request hardening, refuse-to-boot production guards, default-deny route auth, and zero runtime dependencies for TypeScript APIs in the age of AI agents.";
 
 export const SITE_TAGLINE =
-  "The runtime-portable TypeScript framework with secure runtime defaults, hardened pnpm install settings, a provenance-signed publish pipeline, and typed end-to-end APIs. Optional hardened GitHub Actions bundle for teams on GitHub.";
+  "The security-first, runtime-portable TypeScript backend framework with core-enforced guardrails, refuse-to-boot production checks, default-deny route auth, zero runtime dependencies, and hardened supply-chain defaults.";
 
 export const DEFAULT_KEYWORDS = [
   "DaloyJS",

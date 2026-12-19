@@ -1,32 +1,46 @@
 import type { HomeCopy } from "./home-copy";
 
 const HELLO_WORLD = `import { z } from "zod";
-import { App, secureHeaders, rateLimit, requestId } from "@daloyjs/core";
+import { App, jwk, rateLimit, requireScopes } from "@daloyjs/core";
 import { serve } from "@daloyjs/core/node";
 
-const app = new App({ bodyLimitBytes: 1 << 20, requestTimeoutMs: 5_000 });
+// Already armed by new App(): secureHeaders(), 1 MiB bodyLimitBytes,
+// 30s requestTimeoutMs, safeJsonParse, path-traversal guard,
+// cross-origin write guard, and fail-closed 5xx redaction.
+const app = new App({
+  env: "production",
+  requireAuth: true, // every route needs an auth hook or explicit \`public: true\`
+});
 
-// requestId() and secureHeaders() are already auto-applied by new App();
-// these explicit calls only customize (and replace) the defaults.
-app.use(requestId());
-app.use(secureHeaders());
-app.use(rateLimit({ windowMs: 60_000, max: 120 })); // per client IP by default; behind a proxy, set behindProxy or keyGenerator
-
-app.get(
-  "/books/:id",
-  {
-    request: { params: z.object({ id: z.string() }) },
-    responses: {
-      200: { description: "Found", body: z.object({ id: z.string(), title: z.string() }) },
-      404: { description: "Not found" },
-    },
-  },
-  async ({ params }) => ({
-    status: 200,
-    body: { id: params.id, title: \`Book \${params.id}\` },
+app.use(rateLimit({ windowMs: 60_000, max: 120 }));
+app.use(
+  jwk({
+    jwksUri: process.env.JWKS_URI!,
+    issuer: process.env.JWT_ISSUER!,
+    audience: "orders-api",
+    algorithms: ["RS256"],
   }),
 );
 
+app.post(
+  "/orders",
+  {
+    hooks: requireScopes(["orders:write"], { phase: "preBody" }),
+    request: {
+      body: z.object({ customerId: z.string(), amountCents: z.number().int().positive() }).strict(),
+    },
+    responses: {
+      201: {
+        description: "Created",
+        body: z.object({ id: z.string(), customerId: z.string(), amountCents: z.number() }),
+      },
+    },
+  },
+  async ({ body }) => ({ status: 201, body: await createOrder(body) }),
+);
+
+// Production startup refuses weak secrets, wildcard CORS, missing CSRF,
+// cache-before-rateLimit, or unauthenticated MCP/A2A endpoints.
 serve(app, { port: 3000 });`;
 
 const MCP_SERVER_SNIPPET = `import { App, bearerAuth, createMcpHandler, mcpRoutes } from "@daloyjs/core";
@@ -47,7 +61,7 @@ export const HOME_COPY_EN: HomeCopy = {
   locale: "en",
   links: {
     gettingStarted: "/docs/getting-started",
-    docs: "/docs",
+    docs: "/docs/security",
     installation: "/docs/installation",
     tutorial: "/docs/tutorials/bookstore",
     mcp: "/docs/mcp",
@@ -56,18 +70,18 @@ export const HOME_COPY_EN: HomeCopy = {
   },
   hero: {
     title:
-      "The First TypeScript REST API framework with comprehensive secure defaults, built for AI-assisted teams",
+      "The Security-First TypeScript Backend Framework Built for the AI Era",
     subtitle:
-      "DaloyJS ships secure defaults, refuses to start in production on the misconfigurations it knows about, and runs with zero runtime dependencies and a hardened, provenance-signed publish pipeline. No framework makes an app fully secure or stops every supply-chain attack, so the docs say what is on by default, what you turn on, and the risks that remain.",
+      "AI coding agents write your routes in seconds, and attackers use frontier models to probe your servers at machine speed. DaloyJS enforces the security perimeter at the framework layer: core request hardening on by default, refuse-to-boot production guards, default-deny route auth, and zero runtime dependencies.",
     primaryCta: "Get started: Install Daloy",
-    secondaryCta: "Read the docs",
+    secondaryCta: "Explore security guards",
     factsLabel: "Project facts",
     facts: [
-      "3,000+ framework tests passing",
-      "≥90% line/function and ≥92% branch coverage gates",
       "0 runtime dependencies",
-      "Node 24 LTS, Node 26+, Bun, Deno, Cloudflare",
-      "MIT licensed",
+      "Refuse-to-boot security guards",
+      "Default-deny route auth",
+      "3,000+ security & framework tests",
+      "Node 24+, Bun, Deno, Cloudflare, Vercel",
     ],
     nameNote: (
       <>
@@ -84,49 +98,49 @@ export const HOME_COPY_EN: HomeCopy = {
   },
   security: {
     eyebrow: "Security & Supply Chain",
-    title: "Security defaults: the defense layer for AI-generated code",
-    body: "When AI models generate code, developer typing speed is not the bottleneck: runtime safety and supply-chain integrity are. DaloyJS enforces guardrails at the runtime layer: request body limits, timeouts, prototype-pollution protection, 5xx detail redactions, and boot-time misconfiguration refusals, with zero transitive dependencies to exploit.",
+    title: "Built assuming agents take shortcuts and attackers use frontier models",
+    body: "Developer typing speed is no longer the bottleneck. Runtime safety and supply-chain integrity are. DaloyJS arms its defenses on new App(), refuses to boot in production when security wiring is broken, and forces any opt-out to be loud in code review.",
   },
   features: {
     secureDefaults: {
-      title: "Secure runtime defaults",
-      body: "Unlike frameworks that leave basic protections to plugins or manual error routing, the DaloyJS core starts with guardrails on: body limits, request timeouts, prototype-pollution-safe JSON, proper 405 Method Not Allowed responses, and 5xx detail redaction that fails closed (on everywhere except an explicit development or test environment). In production it refuses to boot on the misconfigurations it knows about, such as weak session secrets or session cookies without CSRF.",
+      title: "Core-enforced guardrails + refuse-to-boot checks",
+      body: "Every new App() auto-applies secureHeaders(), streamed body limits, request timeouts, prototype-pollution-safe strict-UTF-8 JSON parsing, path-traversal rejection, cross-origin write protection, and fail-closed 5xx redaction. In production, startup refuses weak session secrets, wildcard CORS (including canary-tested origin: () => true predicates), session() without csrf(), responseCache() mounted before rateLimit() or tenancy(), and unauthenticated MCP or A2A routes. Turning off defaults requires both secureDefaults: false and acknowledgeInsecureDefaults: true.",
       badges: [
-        "Body limits (1 MiB default)",
-        "Request timeouts",
+        "Auto secureHeaders()",
+        "Cross-origin write guard",
+        "Refuse-to-boot guards",
+        "Body limits & timeouts",
         "Prototype pollution defense",
-        "RFC 9457 problem+json",
-        "Strict schema validation",
-        "Boot misconfiguration guards",
+        "Fail-closed 5xx redaction",
       ],
     },
     zeroDeps: {
       title: "Zero runtime dependencies",
-      body: "Installing @daloyjs/core adds exactly zero transitive packages. No postinstall scripts to audit and no surprise CVEs from dependencies you never chose. The framework adds no dependency tree of its own; your app's other dependencies are still yours to vet.",
+      body: "Installing @daloyjs/core adds zero transitive packages. No install-script payloads to audit, no hidden dependency tree to poison, and no surprise CVEs from packages you never chose.",
       stat: {
         value: "0",
         label: "transitive packages in @daloyjs/core",
       },
     },
     supplyChain: {
-      title: "Supply-chain-hardened scaffolds",
-      body: "Pick pnpm in create-daloy and pnpm-workspace.yaml is already hardened: ignoreScripts blocks install-script payloads (not code that runs on import), a 24-hour minimumReleaseAge waits out freshly published bad versions that get caught in time, and verifyStoreIntegrity keeps installs honest. The optional security bundle adds hardened GitHub Actions, Dependabot, CODEOWNERS, SECURITY.md, lockfile source verification, non-root + tini container templates, and a daloy doctor production-posture validator.",
+      title: "Supply-chain-hardened scaffolds & daloy doctor",
+      body: "Scaffold with pnpm in create-daloy and your workspace ships hardened from commit one: ignoreScripts blocks lifecycle-script payloads, a 24-hour minimumReleaseAge waits out freshly published compromised versions, and verifyStoreIntegrity guards installs. Add the security bundle for SHA-pinned GitHub Actions, lockfile source verification, non-root containers, and daloy doctor to audit production security posture in CI.",
       badges: [
         "ignoreScripts",
         "24h minimumReleaseAge",
         "verifyStoreIntegrity",
         "Pinned SHA Actions",
-        "daloy doctor audit",
+        "daloy doctor CI audit",
       ],
     },
     aiNative: {
-      title: "AI-native scaffolding",
-      body: "Every project scaffolded by create-daloy includes an AGENTS.md and context skills, and these docs are readable over MCP. Coding agents that read AGENTS.md pick up your framework's conventions, routing rules, and security primitives without a prompt-engineering ritual.",
-      badges: ["AGENTS.md included", "Context skills", "Readable over MCP"],
+      title: "Default-deny auth, SSRF guards & agent tripwires",
+      body: "Enable requireAuth: true and no agent can ship a silent public route without writing public: true (with a runtime 500 fail-closed check if an auth hook is skipped). Pair it with fetchGuard() for outbound SSRF defense, timing-safe crypto, and a scaffolded AGENTS.md that instructs coding agents never to weaken security checks.",
+      badges: ["requireAuth: true", "fetchGuard() SSRF", "AGENTS.md tripwire"],
     },
     streaming: {
-      title: "Streaming & observability",
-      body: "Backpressure-safe SSE and NDJSON helpers, plus an OpenTelemetry tracing hook that emits HTTP server spans with semantic-convention attributes.",
+      title: "Hardened streaming & observability",
+      body: "Backpressure-safe SSE and NDJSON helpers bounded by framework timeouts, plus OpenTelemetry tracing spans and structured logs so you can spot anomalous traffic and abuse fast.",
       badges: [
         "Backpressure-safe SSE",
         "NDJSON streaming",
@@ -134,8 +148,8 @@ export const HOME_COPY_EN: HomeCopy = {
       ],
     },
     portable: {
-      title: "Runtime-portable",
-      body: "The core only sees Request → Response. Adapters live at the edge: Node, Bun, Deno, Cloudflare Workers, Vercel, Fastly Compute, and AWS Lambda: same app, same tests.",
+      title: "One security posture across five runtimes",
+      body: "The core only sees Request → Response. Deploy the exact same app and the exact same security guards on Node 24+, Bun, Deno, Cloudflare Workers, Vercel, Fastly Compute, and AWS Lambda.",
       badges: [
         "Node 24+",
         "Bun",
@@ -146,39 +160,39 @@ export const HOME_COPY_EN: HomeCopy = {
       ],
     },
     contractFirst: {
-      title: "Contract-first by design",
-      body: "One route definition is the source of truth for validation, types, OpenAPI 3.1, the typed client, and built-in contract tests, so drift has fewer places to hide.",
+      title: "Schemas as an ingress & egress firewall",
+      body: "Agents love returning raw database rows and accepting arbitrary JSON. Strict request schemas block mass assignment on the way in, response schemas strip unintended fields on the way out, and OpenAPI 3.1 + contract tests come along for free.",
       badges: [
-        "Runtime validation",
+        "Blocks mass assignment",
+        "Prevents response leaks",
         "OpenAPI 3.1 spec",
-        "Hey API typed client",
         "Built-in contract tests",
       ],
     },
     typedClients: {
-      title: "Hey API typed clients",
-      body: "Run pnpm gen and get a fully typed fetch SDK, for any consumer, in any TS project, generated from your real spec. Or skip codegen with the in-process typed client.",
-      badges: ["pnpm gen", "Zero config", "End-to-end typed fetch SDK"],
+      title: "Typed clients without manual glue",
+      body: "Because every route already enforces its request and response boundary, pnpm gen emits a typed Hey API fetch SDK automatically with zero hand-maintained client code.",
+      badges: ["pnpm gen", "Zero config", "Typed fetch SDK"],
     },
     batteries: {
-      title: "Batteries included",
-      body: "Edge-friendly sessions, WebSockets that spend from the same rate-limit buckets as HTTP, structured logs, and graceful shutdown: the production plumbing you usually assemble from plugins, still with zero runtime dependencies.",
+      title: "First-party security & ops plumbing",
+      body: "Edge-friendly encrypted sessions, CSRF protection, JWT/JWKS verification with pinned algorithms, WebSockets sharing HTTP rate-limit buckets, structured logs, and graceful shutdown: built in, still with zero runtime dependencies.",
       badges: [
-        "Edge sessions",
+        "JWKS & pinned JWT algs",
+        "CSRF & edge sessions",
         "WebSocket rate limits",
-        "Structured logs",
         "Graceful shutdown",
       ],
     },
   },
   benchmarks: {
     eyebrow: "Benchmarks & Performance",
-    title: "The numbers, with the asterisks attached",
-    body: "When AI agents loop tools and stream high-concurrency requests, throughput and cold-start latency become critical. DaloyJS ships security checks on by default, and these benchmarks measure performance with every guard active.",
+    title: "Fast with every security guard turned on",
+    body: "Security defaults are useless if teams disable them to hit latency targets. These benchmarks measure DaloyJS throughput and cold starts with its core protections active, not stripped for a synthetic chart.",
   },
   mcp: {
-    eyebrow: "Machine-Native: For AI Agents and Tools",
-    title: "DaloyJS is MCP-ready",
+    eyebrow: "Authenticated AI Surfaces",
+    title: "Ship MCP & A2A endpoints without opening a backdoor",
     intro: (
       <>
         The{" "}
@@ -190,27 +204,26 @@ export const HOME_COPY_EN: HomeCopy = {
         >
           Model Context Protocol
         </a>{" "}
-        (MCP) is the open standard AI agents like Claude, Cursor, and VS Code
-        use to call tools and read docs. DaloyJS supports it on both ends: your
-        app can become an MCP server, and these docs already are one.
+        (MCP) lets AI agents call your backend tools directly, which makes an
+        unprotected MCP route a gift to attackers. DaloyJS lets you expose
+        guarded MCP servers from core and read these docs over MCP.
       </>
     ),
-    serverTitle: "Turn your API into an MCP server",
+    serverTitle: "Auth-gated MCP servers out of the box",
     serverBody: (
       <>
-        DaloyJS builds MCP servers from <code>@daloyjs/core</code> alone, no
-        SDK required: Streamable HTTP transport, input-schema validation, and a
-        production boot guard that refuses to start when an MCP endpoint has no
-        auth hook in its chain. It checks that the hook is there and, in
-        production, that it ran on each request, not that it rejects anyone, so
-        test your auth too.
+        Build MCP servers from <code>@daloyjs/core</code> alone, zero extra SDK
+        packages: Streamable HTTP transport, strict tool input validation, and a
+        production boot guard that refuses to start if an MCP route has no auth
+        hook in scope (and fails closed with 500 at runtime if that hook did not
+        run).
       </>
     ),
-    serverCta: "Build an MCP server →",
+    serverCta: "Build a guarded MCP server →",
     serverSnippet: MCP_SERVER_SNIPPET,
-    docsTitle: "Read these docs over MCP",
+    docsTitle: "Let your coding agent read the security docs over MCP",
     docsBody:
-      "A public, read-only endpoint your AI coding agent can search and read without copy and paste. No API key needed.",
+      "A public, read-only endpoint your AI coding agent can query directly so it uses real DaloyJS security primitives instead of hallucinating insecure middleware.",
     endpointTitle: "Endpoint",
     endpointBody: "Point any MCP-compatible client at this URL:",
     tools: {
@@ -223,70 +236,68 @@ export const HOME_COPY_EN: HomeCopy = {
   },
   contracts: {
     eyebrow: "Blast-Radius Boundaries",
-    title: "Contracts as safety enclosures, not vanity syntax",
-    body: "In an AI-first workflow, contracts are not an aesthetic luxury for humans: they are the machine-enforced boundary that prevents hallucinated data structures from leaking between components. One route contract strictly validates requests, bounds response payloads, and emits the live OpenAPI 3.1 spec and typed client.",
+    title: "Enforce the boundary before an agent ships a leak",
+    body: "When coding agents generate your routes, schemas are not about saving keystrokes. They are the runtime firewall that rejects unexpected input fields (mass assignment), strips sensitive database columns from responses, and forces auth checks to stay wired.",
     helloWorld: HELLO_WORLD,
   },
   scalar: {
-    title: "Scalar API reference, one line",
+    title: "Live Scalar API reference, generated automatically",
     body: (
       <>
-        Scalar is the modern successor to Swagger UI: fast, clean,
-        dark-mode-native, with built-in try-it requests. In DaloyJS it is the{" "}
-        <em>default</em> docs UI, not a plugin: <code>docs: true</code> on the{" "}
-        <code>App</code> constructor auto-mounts this page at{" "}
-        <code>/docs</code> and the live OpenAPI 3.1 spec at{" "}
-        <code>/openapi.json</code>.
+        Because every route already declares its enforced schema boundary,{" "}
+        <code>docs: true</code> on the <code>App</code> constructor mounts
+        Scalar at <code>/docs</code> and the live OpenAPI 3.1 spec at{" "}
+        <code>/openapi.json</code> with zero extra plugins.
       </>
     ),
     footer:
-      "Generated from your route contracts, zero extra code. Prefer Swagger UI or Redoc? Both are one config field away.",
+      "Always in sync with your enforced routes. Prefer Swagger UI or Redoc? Both are one config field away.",
     guideCta: "OpenAPI & docs UI guide →",
   },
   comparison: {
-    eyebrow: "Ecosystem Tradeoffs",
-    title: "Competitor strengths, fewer tradeoffs",
-    body: "DaloyJS is not trying to win one checkbox. It is trying to remove the glue work between the best ideas developers already like.",
+    eyebrow: "Why Security-First Wins",
+    title: "What other frameworks leave to plugins and willpower",
+    body: "Most TypeScript frameworks give you a router and wish you luck. DaloyJS bakes the runtime security perimeter, boot-time audits, and supply-chain hardening into the default path.",
     youWant: "You want",
-    todayPrefix: "Today:",
-    todaysBest: "Today's best-of",
+    todayPrefix: "Elsewhere:",
+    todaysBest: "Typical stack",
     daloyGives: "What DaloyJS gives you",
     rows: [
       {
-        want: "Portable supply-chain hardening for the apps you build",
-        best: "pnpm defaults + zero-runtime-dep core",
-        give: "Hardened pnpm install settings, source-verified lockfiles, SBOM + npm provenance",
+        want: "Refuse-to-boot production security checks",
+        best: "Manual code review & hope",
+        give: "Startup refuses weak secrets, wildcard CORS, missing CSRF, cache-before-rateLimit, open MCP",
       },
       {
-        want: "Serverless / edge fit",
-        best: "Hono",
-        give: "Web-standard core, multi-runtime adapters",
+        want: "Default-deny route auth for agent-written code",
+        best: "Per-route middleware you can forget",
+        give: "requireAuth: true forces explicit public: true + fail-closed 500 if auth hook skipped",
       },
       {
-        want: "Mature Node ops & docs",
-        best: "Fastify",
-        give: "Encapsulated plugins, structured logs, graceful shutdown",
+        want: "Zero-dependency core & supply-chain hardening",
+        best: "Transitive dependency trees",
+        give: "0 runtime deps, ignoreScripts, 24h release cooldown, provenance-signed publishing",
       },
       {
-        want: "Modern TS-first DX, Bun OK",
-        best: "Elysia",
-        give: "End-to-end typed handlers, typed context, typed client",
+        want: "Core request hardening & SSRF defense",
+        best: "Helmet + separate parsers + custom fetch wrappers",
+        give: "Auto secureHeaders(), body limits, timeouts, safeJsonParse, cross-origin write guard, fetchGuard()",
       },
       {
-        want: "Best OpenAPI ergonomics",
-        best: "FastAPI",
-        give: "Built-in OpenAPI 3.1 from one route definition",
+        want: "Multi-runtime portability with the same guards",
+        best: "Hono (edge) or Fastify (Node.js only)",
+        give: "One Web-Standards core for Node, Bun, Deno, Cloudflare Workers, Vercel, and AWS Lambda",
       },
       {
-        want: "Best typed client codegen",
-        best: "Hey API",
-        give: "pnpm gen → fully typed fetch SDK",
+        want: "Ingress/egress schema firewall + OpenAPI & SDK",
+        best: "Fastify plugins + separate OpenAPI & codegen wiring",
+        give: "Strict request/response validation, live OpenAPI 3.1, and pnpm gen Hey API SDK built in",
       },
     ],
   },
   cta: {
-    title: "Ready to ship with secure defaults?",
-    body: "Scaffold a project in seconds with install hardening for your package manager (the 24-hour cooldown needs pnpm 11+, npm 12+, Bun 1.3+ or Yarn 4.10+), generated CI that blocks install scripts, pinned GitHub Actions, Dependabot, CODEOWNERS, and lockfile source verification. Then keep the contract as the app grows, the same app runs on Node, Bun, Deno, and Cloudflare Workers.",
+    title: "Stop trusting PR skims to stop frontier-model attacks",
+    body: "Scaffold a hardened TypeScript backend in seconds with zero runtime dependencies, refuse-to-boot security guards, install-script blocking, a 24-hour release cooldown, and daloy doctor for CI. Same hardened app runs on Node, Bun, Deno, Cloudflare Workers, and Vercel.",
     install: "Install DaloyJS",
     tutorial: "Build a bookstore API",
     source: "View source",
