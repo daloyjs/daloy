@@ -1,111 +1,141 @@
 ---
 title: "Best TypeScript Backend Frameworks in 2027"
-description: "An honest, code-first ranking of the top 3 TypeScript backend frameworks heading into 2027: DaloyJS (#1), Fastify (#2), and Next.js (#3), with real examples and clear tradeoffs."
-date: 2026-12-18
+description: "In 2027, AI agents write your routes and frontier models probe your servers. Here is my ranked top 3 TypeScript backend frameworks: DaloyJS (#1), Fastify (#2), and Next.js (#3)."
+date: 2026-12-19
 readingTime: 10 min read
 author: Devlin Duldulao
 authorRole: software engineer & published book author
-authorBio: Filipino fullstack developer in Norway with 12 years of shipping TypeScript and Node.js systems. Creator of DaloyJS and strong believer that your framework should catch your mistakes before production does.
+authorBio: Filipino fullstack developer in Norway with 12 years of shipping TypeScript and Node.js systems. Creator of DaloyJS and convinced that in the age of AI-written code, a framework without built-in guardrails is a liability.
 badges:
+  - Security
   - TypeScript
-  - Backend
   - "2027"
 keywords:
   - best TypeScript backend frameworks 2027
   - best TypeScript backend frameworks
-  - TypeScript backend framework comparison
+  - secure TypeScript backend framework
   - DaloyJS vs Fastify
   - DaloyJS vs Next.js
-  - Fastify vs Next.js backend
-  - contract-first TypeScript framework
+  - AI coding agent backend security
   - secure by default TypeScript API
-  - OpenAPI TypeScript backend
+  - refuse to boot security guards
+  - zero runtime dependencies framework
 footerLinks:
+  - label: Read the Security Overview
+    href: /docs/security
+  - label: Explore Boot Guards
+    href: /docs/security/boot-guards
   - label: Get started with DaloyJS
     href: /docs/getting-started
-  - label: Explore secure-by-default guards
-    href: /docs/security/secure-defaults
-  - label: More posts
-    href: /blog
 ---
 
-Two weeks from now it will be 2027. Where I live in Norway, the sun currently clocks out before 3:30 PM, which leaves plenty of dark evening hours to stare at a terminal and ask a very practical question: if you are starting a production TypeScript backend in 2027, what framework should you actually pick?
+Two weeks from now it will be 2027. Most "best TypeScript backend frameworks" articles are still judging frameworks by 2023 criteria: how little boilerplate you have to type, how fast a hello-world benchmark runs, or how nice the developer ergonomics feel when you hand-craft an OpenAPI spec.
 
-Here is the short answer up front. **The #1 TypeScript backend framework in 2027 is [DaloyJS](/docs) for contract-first, secure-by-default APIs that run across five runtimes with zero runtime dependencies. The #2 pick (first runner-up) is Fastify for teams that want a mature Node.js plugin ecosystem with fast JSON Schema validation. The #3 pick (second runner-up) is Next.js for fullstack React teams whose backend is mostly a thin layer beside their UI.**
+That whole evaluation criteria is outdated.
 
-Full disclosure before we go one paragraph further: I built DaloyJS. If that makes you raise an eyebrow, good. You should always squint when a framework author puts their own project at #1. I am not going to pretend to be an impartial Gartner analyst here. Instead, I will show you the exact same API endpoints in all three frameworks, lay out the real tradeoffs, and let you judge whether the reasoning holds up.
+In 2027, almost nobody is typing CRUD routes and DTOs by hand anymore. Coding agents write the handlers, the validators, and the glue code in seconds. Meanwhile, on the other side of the internet, bad actors are pointing frontier models at public APIs to continuously probe for missing auth checks, mass assignment, SSRF, naive rate limiters, prototype pollution, and misconfigured headers at machine speed.
 
-## Why only three frameworks?
+That flips the question completely. The #1 question for choosing a TypeScript backend framework in 2027 is no longer "how nice is it to type?" It is: **what happens when an AI agent writes a subtle security bug at 2 PM on a Friday, and a frontier-model scanner hits your production endpoint at 2:05 PM?**
 
-Most "best backend frameworks" articles list seven or ten options just to pad the word count. In practice, after 12 years of building, inheriting, and occasionally apologizing for production TypeScript services, I have noticed that greenfield teams in 2027 really land in one of three buckets:
+Here is the short answer up front. **The #1 TypeScript backend framework in 2027 is [DaloyJS](/docs) because it is the only framework built around refuse-to-boot security guards, core-enforced request hardening, and zero runtime dependencies so agent-written code cannot silently ship wide open. The #2 pick (first runner-up) is Fastify for mature Node.js teams that want encapsulated plugins and JSON Schema performance and have the security discipline to assemble their own guardrails. The #3 pick (second runner-up) is Next.js for fullstack React teams shipping a thin same-origin backend beside their UI.**
 
-1. You want a **dedicated, contract-first TypeScript API framework** with OpenAPI, typed client generation, runtime portability, and security defaults already wired in (**DaloyJS**).
-2. You want a **battle-tested Node.js HTTP framework** with a huge plugin catalog and strict encapsulation (**Fastify**).
-3. You are **already shipping a Next.js App Router app** and you just need backend endpoints right next to your React components without managing a second deployment (**Next.js**).
+Full disclosure before you read another line: I built DaloyJS. You should be skeptical when a framework author puts their own project at #1. I am not asking you to trust a badge. Look at the failure modes below, compare the actual code across all three frameworks, and decide which one you want standing between your database and the public internet in 2027.
 
-That is the real decision space. Everything else is noise.
+## Why security beats ergonomics in 2027
+
+Three years ago, I would have pitched you on developer ergonomics first. Today, an AI coding agent can spit out a Fastify JSON Schema or a Next.js Route Handler in ten seconds flat. Saving a human 30 keystrokes does not move the needle anymore.
+
+What *does* move the needle is what coding agents reliably get wrong when you tell them "make this endpoint work":
+
+- They add a new `/admin/export` route and forget to attach the auth middleware.
+- They mount `responseCache()` before `rateLimit()`, so cached hits silently bypass rate limiting forever.
+- They set `cors({ origin: "*" })` or `origin: () => true` to stop a browser error during local testing and commit it.
+- They parse JSON without stripping `__proto__`, skip body size limits, forget request timeouts, or pass a user-supplied URL straight into `fetch()`.
+- They return raw database rows that accidentally leak `passwordHash`, `resetToken`, or another tenant's fields.
+- They pull in three random npm packages with lifecycle scripts because the training data mentioned them.
+
+You can tell yourself that code review will catch all of those. After 12 years of shipping production Node.js services, I can tell you what actually happens when an agent opens a 600-line pull request before a release: someone skims the diff, sees green tests, and hits Merge.
+
+If the framework itself does not refuse unsafe wiring, you are relying on human willpower to beat automated attackers running frontier models. That is not a fair fight.
 
 ## The 2027 TypeScript backend ranking at a glance
 
-| Rank | Framework | Best for | Standout strength | Main tradeoff |
+| Rank | Framework | Best for | Why it ranks here in 2027 | Main tradeoff |
 | --- | --- | --- | --- | --- |
-| **1 (Winner)** | **DaloyJS** (`@daloyjs/core`) | Production APIs, SaaS backends, and AI-assisted teams | Single-source-of-truth OpenAPI + typed SDK, zero runtime deps, secure-by-default boot guards | Younger community and smaller third-party plugin catalog than Fastify |
-| **2 (1st runner-up)** | **Fastify** | Mature Node.js services with established plugin needs | Encapsulated plugin model, fast JSON Schema serialization, built-in Pino logging | Assembly required for security defaults, OpenAPI, and typed clients; Node.js-centric |
-| **3 (2nd runner-up)** | **Next.js** (App Router) | Fullstack React apps with a thin same-origin backend | Zero extra infrastructure when you already ship Next.js; shared types with your UI | Not a dedicated API engine: no built-in OpenAPI spec, SDK codegen, or API boot guards |
+| **1 (Winner)** | **DaloyJS** (`@daloyjs/core`) | Production APIs, SaaS backends, and any team using AI coding agents | Refuse-to-boot security guards, core request hardening, zero runtime deps, enforced schemas as an ingress/egress firewall | Younger ecosystem and fewer third-party plugins than Fastify |
+| **2 (1st runner-up)** | **Fastify** | Mature Node.js teams with dedicated security practices | Encapsulated plugin model, fast JSON Schema validation/serialization, Pino logging, battle-tested ops | Security is an assembly job across plugins; Node.js-centric; easy to wire middleware in the wrong order |
+| **3 (2nd runner-up)** | **Next.js** (App Router) | Fullstack React teams with a small same-origin backend | Fastest path when you already run Next.js + React 19 + Tailwind v4 + shadcn/ui in one repo | Route Handlers ship with almost no API security guardrails, no boot checks, and no dedicated API contract layer |
 
-## How the top 3 compare feature by feature
+## How the top 3 compare on 2027 security realities
 
-| Capability | #1 DaloyJS | #2 Fastify | #3 Next.js (App Router) |
+| Security & production control | #1 DaloyJS | #2 Fastify | #3 Next.js (App Router) |
 | --- | --- | --- | --- |
-| **Primary role** | Contract-first API framework | High-performance Node.js HTTP framework | Fullstack React framework with Route Handlers |
-| **Request & response validation** | Built in (Zod, Valibot, any Standard Schema) | Built in (JSON Schema; Zod via type provider) | Bring your own (Zod, Valibot, etc.) |
-| **OpenAPI 3.1 generation** | Built in from route contracts | Via `@fastify/swagger` plugin | Manual or third-party tooling |
-| **Typed client SDK** | Built in via Hey API (`pnpm gen`) | External tooling from OpenAPI | Same-repo TS types only (no external SDK) |
-| **Security defaults** | Body limits, timeouts, headers, `problem+json`, boot guards, SSRF guard | Some defaults; most via plugins (`@fastify/helmet`, `@fastify/rate-limit`, etc.) | Minimal API-level defaults; you wire your own |
+| **Refuse-to-boot misconfig guards** | Built in (weak secrets, wildcard CORS, missing CSRF, shadow auth, cache-before-rateLimit, open MCP/A2A) | None built in | None built in |
+| **Default-deny route auth (`requireAuth`)** | Built in (`public: true` required for opt-out; 500 if auth hook skipped) | Manual hook discipline | Manual per `route.ts` file |
+| **Auto-applied security headers** | Built in on `new App()` (HSTS, `DENY`, `nosniff`, CSP) | Via `@fastify/helmet` plugin | Manual in `next.config.ts` / proxy |
+| **Body limits, timeouts & prototype-pollution-safe JSON** | Core-enforced on every request (`bodyLimitBytes`, `requestTimeoutMs`, `safeJsonParse`) | Partial (body limit built in; timeouts/parsing hardening manual) | Platform/manual |
+| **Cross-origin write protection** | Built in (rejects cross-origin `POST`/`PUT`/`PATCH`/`DELETE` unless `cors()` allows it) | Via `@fastify/cors` plugin | Manual per route |
+| **SSRF guard (`fetchGuard`) & timing-safe crypto** | Built in (`@daloyjs/core`) | External libraries | External libraries |
 | **Runtime dependencies** | **0** (`@daloyjs/core`) | Moderate dependency tree | Full Next.js + React runtime |
-| **Runtime portability** | Node.js, Bun, Deno, Cloudflare Workers, Vercel | Primarily Node.js | Node.js & Vercel (Edge/Serverless) |
-| **AI & agent readiness** | Built-in MCP server, A2A endpoints, `llms.txt`, scaffolded `AGENTS.md` | Manual integration | Vercel AI SDK integrates well for UI streaming |
-| **Learning curve** | Low | Medium | Low (if you already know Next.js) |
+| **Strict ingress/egress schemas + OpenAPI** | Built in (blocks mass assignment & response leaks; OpenAPI + SDK come free) | JSON Schema built in; OpenAPI via `@fastify/swagger` | Bring your own (Zod, Valibot, etc.) |
+| **Runtime portability** | Node.js, Bun, Deno, Cloudflare Workers, Vercel | Primarily Node.js | Node.js & Vercel |
 
 <Callout type="note">
-To keep the comparison fair, every framework below implements the same pair of endpoints: `POST /orders` to create an order with validated input, and `GET /orders/:id` to fetch one with a clean 404 when it does not exist.
+Every code sample below implements the same real-world endpoint: `POST /orders` for an authenticated caller. Pay attention less to how many lines it takes to write (an agent writes all three in 5 seconds) and more to what the framework enforces *even if the author forgets*.
 </Callout>
 
 ## #1 (Winner): DaloyJS
 
-I built [DaloyJS](/docs/why-daloyjs) after watching the same three problems repeat across almost every TypeScript backend I worked on for a decade: API documentation drifted from the code within two sprints, security controls were treated as optional middleware you remembered *after* a pentest, and moving a service from Node.js to an edge runtime meant rewriting half the app.
+I built [DaloyJS](/docs/why-daloyjs) around a simple premise: **bad defaults are bugs, and willpower is not a security control.**
 
-In 2027, there is a fourth problem that makes those first three much louder: **AI coding agents are writing a big chunk of our routes.** An agent will happily generate a working endpoint in 15 seconds, and it will just as happily forget body limits, skip authentication on a new route, or leak stack traces in a 500 response unless the framework refuses to let that happen.
-
-DaloyJS solves all four by making the route contract the single source of truth and making security the default instead of a plugin shopping trip.
+In a normal framework, security is a checklist you remember to install after you get your routes working. In DaloyJS, the guardrails are armed on `new App()`, and the dangerous mistakes refuse to boot in production. Even if an agent tries to turn the guardrails off to make a broken test pass, DaloyJS requires *both* `secureDefaults: false` and `acknowledgeInsecureDefaults: true`, leaving a bright neon sign in the diff that no reviewer can miss.
 
 ```ts title="src/app.ts"
-import { App, NotFoundError } from "@daloyjs/core";
+import { App, jwk, rateLimit, requireScopes } from "@daloyjs/core";
 import { serve } from "@daloyjs/core/node";
 import { z } from "zod";
+
+// requireAuth: true means EVERY route must have an auth hook in scope
+// or explicitly declare `public: true`. No silent unauthenticated routes.
+const app = new App({
+  env: "production",
+  requireAuth: true,
+});
+
+// Auto-armed already: secureHeaders(), 1 MiB streamed bodyLimitBytes,
+// 30s requestTimeoutMs, safeJsonParse (strips __proto__), path-traversal
+// rejection, cross-origin write guard, and 5xx detail redaction.
+app.use(rateLimit({ windowMs: 60_000, max: 100 }));
+app.use(
+  jwk({
+    jwksUri: process.env.JWKS_URI!,
+    issuer: process.env.JWT_ISSUER!,
+    audience: "orders-api",
+    algorithms: ["RS256"],
+  }),
+);
 
 const CreateOrderBody = z
   .object({
     customerId: z.string().min(1),
     amountCents: z.number().int().positive(),
   })
-  .strict();
+  .strict(); // rejects unexpected fields (mass assignment)
 
-const Order = z.object({
+const OrderResponse = z.object({
   id: z.string(),
   customerId: z.string(),
   amountCents: z.number().int().positive(),
 });
 
-const app = new App();
-
 app.route({
   method: "POST",
   path: "/orders",
   operationId: "createOrder",
+  hooks: requireScopes(["orders:write"], { phase: "preBody" }),
   request: { body: CreateOrderBody },
   responses: {
-    201: { description: "Order created", body: Order },
+    201: { description: "Order created", body: OrderResponse },
   },
   handler: async ({ body }) => {
     const order = await db.orders.create(body);
@@ -113,40 +143,25 @@ app.route({
   },
 });
 
-app.route({
-  method: "GET",
-  path: "/orders/:id",
-  operationId: "getOrder",
-  request: { params: z.object({ id: z.string().min(1) }) },
-  responses: {
-    200: { description: "Order found", body: Order },
-    404: { description: "Order not found" },
-  },
-  handler: async ({ params }) => {
-    const order = await db.orders.findById(params.id);
-    if (!order) throw new NotFoundError(`Order ${params.id} was not found`);
-    return { status: 200, body: order };
-  },
-});
-
 serve(app, { port: 3000 });
 ```
 
-Look at what that single file already gives you without installing five extra plugins:
+Look closely at what DaloyJS is doing behind the scenes to protect you from both agent-generated mistakes and automated frontier-model attacks:
 
-- **One contract, four outputs:** Request validation (returning RFC 9457 `problem+json` with status `422` on invalid input), response validation, an [OpenAPI 3.1 spec](/docs/openapi) with interactive Scalar docs, and a fully typed frontend SDK via `pnpm gen` powered by [Hey API](/docs/typed-client). Change a field name on the server and your frontend build immediately tells you where you broke it.
-- **Secure by default, not secure by willpower:** Out of the box you get body-size limits, request timeouts, prototype-pollution-safe JSON parsing, secure headers, production 5xx redaction, and [boot-time security guards](/docs/security/boot-guards). Turn on `requireAuth: true` and DaloyJS refuses to register a route that forgot its auth hook unless you explicitly mark it `public: true`. Mount `responseCache()` ahead of `rateLimit()` and production startup fails loudly instead of silently letting cached hits bypass your limiter.
-- **Zero runtime dependencies:** `@daloyjs/core` (currently `v<CoreVersion />`) has zero runtime dependencies. After enough supply-chain scares in the JavaScript ecosystem, a dependency tree of zero is not a vanity metric. It is a smaller blast radius.
-- **Five runtimes, one codebase:** The same `App` runs on Node.js, Bun, Deno, Cloudflare Workers, and Vercel. You write the routes once and swap the adapter import when your hosting changes.
-- **Built for 2027 workflows:** First-class [MCP server](/docs/mcp) support, [A2A agent endpoints](/docs/a2a), `llms.txt` generation, and a scaffolder (`pnpm create daloy`) that ships an `AGENTS.md` and skills so your coding agent follows your security rules from commit one.
+- **Refuse-to-boot production guards:** Call `serve()`, deploy to Cloudflare Workers, or run `daloy doctor` in CI, and DaloyJS runs [boot guards](/docs/security/boot-guards) before serving live traffic. Weak session secrets (`< 32` bytes or placeholder strings like `"changeme"`), wildcard CORS (`origin: "*"` or sneaky predicates like `origin: () => true` caught by a canary probe), `session()` without `csrf()`, `responseCache()` mounted ahead of `rateLimit()` or `tenancy()`, and unauthenticated [MCP](/docs/mcp) or [A2A](/docs/a2a) endpoints all fail loudly at startup instead of silently shipping vulnerable.
+- **Default-deny route auth:** With `requireAuth: true`, an agent cannot accidentally add `GET /customers/export` without an auth hook unless it explicitly writes `public: true`. Even better, if a route declares auth and the auth hook somehow failed to execute at request time, DaloyJS returns `500` in production rather than leaking data with a `200`.
+- **Core-enforced request gauntlet:** Every request passes through streamed `bodyLimitBytes` (default 1 MiB, hard `413`), `requestTimeoutMs` (default 30s covering hooks, body reads, and handlers), `safeJsonParse` (stripping `__proto__`, `constructor`, `prototype`, with strict UTF-8 decoding), CRLF/NUL header sanitization, path-traversal canonicalization, auto-applied [`secureHeaders()`](/docs/security/secure-defaults), cross-origin write rejection, and automatic 5xx redaction in production (even when `NODE_ENV` is unset).
+- **Schemas as a firewall, not just DX:** Yes, DaloyJS still generates [OpenAPI 3.1](/docs/openapi) and [typed clients](/docs/typed-client) from your routes automatically. That is a nice bonus. In 2027, the real reason those schemas matter is security: `.strict()` stops mass assignment on the way in, and response schemas stop an agent-written handler from leaking internal DB columns on the way out.
+- **Zero runtime dependencies + hardened supply chain:** `@daloyjs/core` (`v<CoreVersion />`) ships with **0 runtime dependencies**. No transitive dependency tree for an attacker to poison. And `pnpm create daloy` scaffolds `ignore-scripts=true`, `minimum-release-age=1440`, `verify-store-integrity=true`, plus an `AGENTS.md` security tripwire so your coding agents know which guardrails they are never allowed to weaken.
+- **Five runtimes, one security posture:** Node.js, Bun, Deno, Cloudflare Workers, and Vercel all run the same `App` with the same guards.
 
 ### Where DaloyJS falls short
 
-Being honest matters more than sounding slick. DaloyJS is younger than Fastify, so its community and third-party plugin ecosystem are smaller. You will not find 400 community packages named `daloy-*` on npm yet (even if half of those packages in older ecosystems exist only to patch missing framework defaults). And if your app is a content-heavy React site with two simple form handlers, spinning up a separate DaloyJS API is extra moving parts you probably do not need.
+Honesty matters. DaloyJS is younger than Fastify, so its community and third-party plugin ecosystem are smaller. If your organization mandates a 10-year-old framework with hundreds of community plugins, you will have to defend choosing a newer tool. And if your app is just a marketing site with two contact-form endpoints inside an existing Next.js repo, standing up a separate DaloyJS server is overkill.
 
 ### Pick DaloyJS if
 
-You are building a real API in 2027 (a SaaS backend, internal platform, mobile API, BFF, or agent-facing service) and you want contract accuracy, typed SDKs, multi-runtime portability, and strong security defaults from day one.
+You are shipping a real TypeScript backend in 2027, your team uses AI coding agents to move fast, and you want the framework itself to enforce the security perimeter instead of hoping nobody misses a line in PR review.
 
 ```sh
 pnpm create daloy
@@ -154,30 +169,31 @@ pnpm create daloy
 
 ## #2 (First runner-up): Fastify
 
-If DaloyJS did not exist, Fastify is the framework I would reach for on a dedicated Node.js API. I have shipped Fastify in production, I respect the maintainers deeply, and DaloyJS's own [plugin encapsulation](/docs/plugins) model was directly inspired by Fastify's design.
+If DaloyJS did not exist, Fastify is still the Node.js API framework I would trust most. I have shipped Fastify in production for years, and DaloyJS's own [encapsulated plugin model](/docs/plugins) owes a lot to Fastify's architecture.
 
-Fastify earned its spot as first runner-up because it solved Node.js backend operations properly years before it was trendy. You get encapsulated plugins with clean lifecycles, structured JSON logging via Pino built right in, and a JSON Schema pipeline that validates requests and compiles fast response serializers.
+Fastify earns #2 because it is mature, fast, predictable under load, and gives experienced teams serious building blocks: Pino structured logging out of the box, compiled JSON Schema validation and serialization, and an official `@fastify/*` plugin catalog for almost everything you need.
 
 ```ts title="src/server.ts"
 import Fastify from "fastify";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
 
-const fastify = Fastify({ logger: true });
+const fastify = Fastify({
+  logger: true,
+  bodyLimit: 1_048_576,
+});
 
-const orderSchema = {
-  type: "object",
-  properties: {
-    id: { type: "string" },
-    customerId: { type: "string" },
-    amountCents: { type: "integer" },
-  },
-  required: ["id", "customerId", "amountCents"],
-} as const;
+// You have to remember to install and register each security plugin
+// in the right scope and order.
+await fastify.register(helmet);
+await fastify.register(rateLimit, { max: 100, timeWindow: "1 minute" });
 
 fastify.post<{
   Body: { customerId: string; amountCents: number };
 }>(
   "/orders",
   {
+    preHandler: [verifyJwt, requireScope("orders:write")],
     schema: {
       body: {
         type: "object",
@@ -188,7 +204,17 @@ fastify.post<{
         },
         required: ["customerId", "amountCents"],
       },
-      response: { 201: orderSchema },
+      response: {
+        201: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            customerId: { type: "string" },
+            amountCents: { type: "integer" },
+          },
+          required: ["id", "customerId", "amountCents"],
+        },
+      },
     },
   },
   async (request, reply) => {
@@ -197,56 +223,34 @@ fastify.post<{
   },
 );
 
-fastify.get<{ Params: { id: string } }>(
-  "/orders/:id",
-  {
-    schema: {
-      params: {
-        type: "object",
-        properties: { id: { type: "string", minLength: 1 } },
-        required: ["id"],
-      },
-      response: { 200: orderSchema },
-    },
-  },
-  async (request, reply) => {
-    const order = await db.orders.findById(request.params.id);
-    if (!order) {
-      return reply.code(404).send({ message: `Order ${request.params.id} was not found` });
-    }
-    return order;
-  },
-);
-
 await fastify.listen({ port: 3000 });
 ```
 
 ### Strengths
 
-- **Mature, predictable Node.js operations:** Fastify is rock-solid under load, has years of production battle scars behind it, and ships Pino structured logging out of the box.
-- **Encapsulated plugin architecture:** Scoping hooks, decorators, and auth plugins to a route subtree is genuinely great once it clicks.
-- **Deep official plugin ecosystem:** Need Swagger, Helmet, CORS, rate limiting, cookies, or multipart uploads? There is an officially maintained `@fastify/*` package for almost all of them.
+- **Rock-solid Node.js operations:** Fastify has years of production miles, great memory behavior, Pino structured logs built in, and JSON Schema response serialization that strips undeclared response fields when you define a response schema.
+- **Clean plugin encapsulation:** Scoping hooks and auth plugins to a route subtree works well when your team understands Fastify's plugin tree.
+- **Huge official plugin ecosystem:** `@fastify/helmet`, `@fastify/cors`, `@fastify/rate-limit`, `@fastify/csrf-protection`, `@fastify/swagger`. The pieces exist and are well maintained.
 
-### Limitations
+### Limitations in 2027
 
-- **Assembly required:** Look at the example above. Notice how you had to declare TypeScript generics *and* JSON Schema separately (unless you add a type provider like `fastify-type-provider-zod` or TypeBox). Want OpenAPI docs, security headers, rate limiting, or RFC 9457 error formatting? You install and wire those plugins yourself, and if you register two plugins in the wrong order, Fastify will mostly let you learn about it the hard way.
-- **Node.js-first gravity:** Fastify is built for Node.js. If your team wants to deploy the exact same service to Cloudflare Workers or Deno without adapters and workarounds, Fastify is not built around Web Standards the way newer frameworks are.
+- **Security is still an assembly project:** Fastify gives you good plugins, not refuse-to-boot guarantees. If an agent forgets `preHandler: [verifyJwt]` on one new route, Fastify boots cleanly and serves it to the world. If an agent registers `@fastify/cors` with `origin: true` in production, or puts a cache hook ahead of `@fastify/rate-limit`, or forgets `@fastify/csrf-protection` next to cookies, Fastify does not stop startup.
+- **Dependency surface and Node.js gravity:** Fastify pulls a real dependency tree compared to zero runtime deps, and it remains fundamentally a Node.js framework rather than a multi-runtime Web Standards core.
 
 ### Pick Fastify if
 
-Your company already runs Fastify across ten Node.js services, your team knows its plugin system cold, or a decade-old community track record matters more to your procurement team than built-in contracts and secure-by-default guardrails.
+Your company already runs Fastify across a fleet of Node.js services, you have strong internal security linting and platform engineering that enforces plugin wiring, and ecosystem maturity outweighs built-in boot guards.
 
 ## #3 (Second runner-up): Next.js
 
-I can already hear someone in the back saying, "Wait, Next.js is a frontend framework!"
+Every time someone puts Next.js in a backend ranking, a purist shows up in the comments to say, "Next.js is a frontend framework!"
 
-Technically, yes. Practically, go look at what thousands of TypeScript teams actually run in production. They build their product with Next.js App Router, React 19, Tailwind v4, and shadcn/ui, and then they put their backend inside `app/api/**/route.ts` and Server Actions. Pretending Next.js is not a top TypeScript backend choice in 2027 would be ignoring reality just to win an internet semantics argument.
-
-For a small team shipping a SaaS MVP or an internal tool, Next.js is hard to beat on pure velocity. One repository, one `pnpm build`, one deployment, and zero CORS headaches because your UI and API share the same origin.
+Sure. Now look at production. Thousands of TypeScript teams build their entire product on Next.js App Router, React 19, Tailwind v4, and shadcn/ui, and put their backend in `app/api/**/route.ts` and Server Actions. In 2027, Next.js is undeniably one of the top three places TypeScript backend code actually lives.
 
 ```ts title="app/api/orders/route.ts"
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { verifySession } from "@/lib/auth";
 
 const CreateOrderBody = z
   .object({
@@ -256,6 +260,12 @@ const CreateOrderBody = z
   .strict();
 
 export async function POST(request: NextRequest) {
+  // Forget this block on one route.ts file and Next.js happily serves it publicly.
+  const session = await verifySession(request);
+  if (!session || !session.scopes.includes("orders:write")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const json = await request.json().catch(() => null);
   const parsed = CreateOrderBody.safeParse(json);
 
@@ -271,58 +281,38 @@ export async function POST(request: NextRequest) {
 }
 ```
 
-```ts title="app/api/orders/[id]/route.ts"
-import { NextRequest, NextResponse } from "next/server";
-
-export async function GET(
-  _request: NextRequest,
-  context: { params: Promise<{ id: string }> },
-) {
-  const { id } = await context.params;
-  const order = await db.orders.findById(id);
-
-  if (!order) {
-    return NextResponse.json(
-      { error: `Order ${id} was not found` },
-      { status: 404 },
-    );
-  }
-
-  return NextResponse.json(order);
-}
-```
-
 ### Strengths
 
-- **Unbeatable fullstack convenience:** When you are already using Next.js App Router, adding a Route Handler takes 30 seconds. No second service to deploy, no extra CI pipeline, and shared TypeScript types between client and server.
-- **Great developer ergonomics for React-first teams:** Server Components, Server Actions, and Route Handlers live in one mental model, and deploying to Vercel or a Node.js container is seamless.
+- **Fastest single-repo velocity for React teams:** One repo, one `pnpm build`, one deploy, same-origin cookies, and shared TypeScript modules between your UI and your Route Handlers.
+- **Great for thin BFFs and MVPs:** If your backend is five endpoints that only serve your own Next.js dashboard, adding a separate backend framework can be unnecessary ceremony.
 
-### Limitations
+### Limitations in 2027
 
-- **No API contract layer:** Next.js Route Handlers are plain Web Request/Response functions. There is no automatic OpenAPI 3.1 spec, no generated SDK for a mobile app or external partner, and no built-in response schema validation. You hand-roll your JSON parsing, error shapes, status codes, and validation on every route.
-- **Security is on you:** Rate limiting, structured `problem+json` errors, body limits, SSRF guards, and auth-coverage checks are not built into Route Handlers. If you forget a session check on one new `route.ts` file during a late-Friday deploy, Next.js will happily serve it to the internet.
-- **Backend scaling gets coupled to your frontend:** The moment you need a public API, webhooks, background workers, mobile clients, or independent scaling, keeping your core backend glued to your React rendering framework starts to feel like carrying groceries on a racing bike. It works until it really does not.
+- **Every `route.ts` file is an island:** Next.js Route Handlers are plain Web Request/Response functions. There is no `requireAuth: true`, no refuse-to-boot check for missing CSRF or weak secrets, no built-in rate limiting, no SSRF guard, no automatic response-field stripping, and no `problem+json` error redaction. When an AI coding agent creates `app/api/admin/export/route.ts` and forgets `verifySession(request)`, the build passes, the deploy goes green, and the endpoint is live on the public internet.
+- **Coupled scaling and attack surface:** Once your app needs external API consumers, webhooks, mobile clients, background jobs, or strict security boundaries, keeping your API glued to your React rendering runtime creates real operational drag.
 
 <Callout type="tip">
-**You do not have to treat #1 and #3 as enemies.** In fact, pairing a Next.js App Router frontend (React 19 + Tailwind v4 + shadcn/ui) with a DaloyJS backend is my favorite architecture for 2027. DaloyJS owns the API contract, security defaults, and generates the typed client with `pnpm gen`. Next.js imports that generated client and focuses on what it is actually best at: building a fast, clean UI.
+**The best fullstack combo for 2027 is #3 on the front and #1 on the back.** Build your UI with Next.js App Router (React 19 + Tailwind v4 + shadcn/ui), and put your API, auth verification, rate limits, and boot guards in DaloyJS. Your agents can ship features fast on both sides while DaloyJS holds the security line on the backend.
 </Callout>
 
 ### Pick Next.js if
 
-Your backend only serves your own Next.js web app, you have a small team that values shipping one codebase over maintaining a formal API contract, and you do not need OpenAPI specs, external SDKs, or multi-runtime API portability yet.
+Your backend is a small, same-origin layer serving only your own Next.js UI, your team has strict PR checks on every `route.ts` file and Server Action, and you are optimizing for single-repo simplicity over dedicated API security infrastructure.
 
-## How to choose in 30 seconds
+## The 2027 verdict
 
-Forget the benchmark charts that compare 110,000 vs 125,000 empty "hello world" requests per second. Your database query takes 12 milliseconds anyway. Pick based on what actually hurts in production:
+Stop picking backend frameworks like it is 2022. Agents already solved boilerplate. Benchmarks already proved every modern router is fast enough.
 
-- **Pick #1 DaloyJS** if you are starting a dedicated TypeScript API in 2027 and want **contract-first OpenAPI + typed clients**, **zero runtime dependencies**, **multi-runtime portability**, and **secure-by-default guardrails** that protect both humans and AI coding agents.
-- **Pick #2 Fastify** if you are all-in on **Node.js**, want a **mature plugin ecosystem**, and prefer assembling your own stack around JSON Schema and Pino.
-- **Pick #3 Next.js** if you are building a **fullstack React app** with a modest same-origin backend and want the fewest moving parts possible.
+In 2027, the real divide is **what your framework refuses to let you ship**:
 
-If you want to test whether my #1 pick holds up against your own standards, scaffold a project in under a minute and inspect the generated routes, OpenAPI spec, and security defaults yourself:
+- **Pick #1 DaloyJS** if you want a backend that assumes humans get tired, agents take shortcuts, and frontier-model attackers are already scanning your endpoints. Refuse-to-boot guards, core-enforced request hardening, `requireAuth: true`, and zero runtime dependencies make it the safest default in TypeScript today.
+- **Pick #2 Fastify** if you are committed to a mature Node.js plugin stack and already have the engineering discipline to wire and audit every security plugin yourself.
+- **Pick #3 Next.js** if your backend is just a lightweight companion to your React app and one deployment matters more than a hardened API layer.
+
+If you want to see what a framework looks like when security is enforced at boot instead of left in a README checklist, spin up a DaloyJS project and run `daloy doctor` on it:
 
 ```sh
 pnpm create daloy
 ```
 
-Read the [Getting Started guide](/docs/getting-started) or check the [Security Overview](/docs/security) to see every guard that ships turned on before you write your first line of business logic.
+Start with the [Security Overview](/docs/security) and [Boot Guards](/docs/security/boot-guards) to see every misconfiguration DaloyJS catches before your first production request ever arrives.
