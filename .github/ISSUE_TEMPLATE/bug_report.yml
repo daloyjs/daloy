@@ -127,7 +127,7 @@ body:
     attributes:
       label: Environment
       description: >-
-        Paste `npx daloy doctor` if available, plus OS and package manager. Note
+        Paste `pnpm exec daloy doctor` if available, plus OS and package manager. Note
         any reverse proxy / CDN / edge platform sitting in front of the app.
       render: text
       placeholder: |
