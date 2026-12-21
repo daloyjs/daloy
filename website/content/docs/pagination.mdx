@@ -150,7 +150,7 @@ handler: async ({ query }) => {
 
 - Format is `<base64url(json)>.<base64url(hmac)>`, with the expiry folded into the signed bytes when `ttlSeconds` is set, so it cannot be extended.
 - `decode()` applies the same 4 KiB cap, strict base64url, and prototype-pollution stripping as `decodeCursor()`, and verifies the MAC in constant time **before** the JSON is parsed.
-- Every failure — a tampered payload, a signature from another key, a truncated or flipped MAC, an expired or unsigned token — is one `400 Invalid pagination cursor.`, so the response never says which check failed.
+- Every failure (a tampered payload, a signature from another key, a truncated or flipped MAC, an expired or unsigned token) is one `400 Invalid pagination cursor.`, so the response never says which check failed.
 - `secret` may be a list for rotation: the first entry signs, every entry verifies, so outstanding cursors stay valid until they age out.
 - Runs on Web Crypto (`crypto.subtle`), so it works on every supported runtime.
 

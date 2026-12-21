@@ -154,7 +154,7 @@ When `app({ behindProxy })` (or the older `trustProxy`) is not set and a request
 
 The same refusal now covers the platform-specific client-IP headers `cf-connecting-ip` (Cloudflare), `fly-client-ip` (Fly.io), and `true-client-ip`. They are exactly as spoofable as `X-Forwarded-*` when the app is not actually running behind that platform's proxy, so an unconfigured app refuses them too rather than letting a client forge its source IP through a vendor header the operator never opted into.
 
-Since 1.23.0 the refusal also covers certificate-identity headers: `x-forwarded-client-cert` plus any structured header names registered through `clientCertAuth({ header })`. A forged certificate header does not just poison a rate-limit bucket — it authenticates the caller as an allow-listed service, so it joins the same refuse-loudly list (see guard 13).
+Since 1.23.0 the refusal also covers certificate-identity headers: `x-forwarded-client-cert` plus any structured header names registered through `clientCertAuth({ header })`. A forged certificate header does not just poison a rate-limit bucket; it authenticates the caller as an allow-listed service, so it joins the same refuse-loudly list (see guard 13).
 
 ```ts
 // Pick exactly one in production:
@@ -382,7 +382,7 @@ app.use(jwk({ jwks: JWKS_URL, algorithms: ["RS256"], issuer: ISSUER, audience: "
 
 `clientCertAuth({ header: ... })` reads the client-certificate identity from a header such as `X-Forwarded-Client-Cert`, which is only meaningful when a TLS-terminating proxy verified the certificate and *replaced* any client-supplied value. The header path is documented for that topology, but before 1.23.0 nothing enforced it: an app that forgot the posture authenticated whatever identity headers a direct client invented, while the same app hard-refused a spoofed `X-Forwarded-For` (guard 4).
 
-Since 1.23.0, registering header-mode `clientCertAuth` without a declared proxy posture is refused in production and in the no-environment-signal case (edge runtimes), alongside the fail-closed guards listed above. A declared posture means `app({ behindProxy: { hops: ... } })`, `{ cidrs: [...] }`, `"loopback"`, or `trustProxy: true`. The explicitly proxy-less postures — `behindProxy: "none"` and `trustProxy: false` — contradict header mode and are refused as well.
+Since 1.23.0, registering header-mode `clientCertAuth` without a declared proxy posture is refused in production and in the no-environment-signal case (edge runtimes), alongside the fail-closed guards listed above. A declared posture means `app({ behindProxy: { hops: ... } })`, `{ cidrs: [...] }`, `"loopback"`, or `trustProxy: true`. The explicitly proxy-less postures (`behindProxy: "none"` and `trustProxy: false`) contradict header mode and are refused as well.
 
 ```ts
 // (a) WRONG - refuses to boot: header mode with no declared terminator.
@@ -431,4 +431,4 @@ app.use(cors({ origin: () => true, credentials: true }));
 - For every route that declares `auth:`, confirm a built-in auth middleware covers it, or wrap your custom hook with `markAuthHook(...)`.
 - Add an auth middleware in front of every `mcpRoutes()` endpoint, or pass `mcpRoutes(path, handler, { public: true })` for a deliberately public MCP server.
 - 1.5.4: give every `jwk()` / `createJwtVerifier()` an `audience` (or `allowAnyAudience: true` for a single-tenant private provider), parse numeric env vars with a fallback instead of a bare `Number(...)`, and set `env: "production"` explicitly where `NODE_ENV` is something like `staging`.
-- 1.23.0: if you use `clientCertAuth({ header: ... })`, declare the terminating-proxy topology with `app({ behindProxy: ... })` (or `trustProxy: true`) — header mode without a posture now refuses, including on edge runtimes with no `NODE_ENV`. If you mount `responseCache()` / `idempotency()` ahead of `tenancy()`, reorder: that misorder now also refuses with no environment signal, not only in production.
+- 1.23.0: if you use `clientCertAuth({ header: ... })`, declare the terminating-proxy topology with `app({ behindProxy: ... })` (or `trustProxy: true`). Header mode without a posture now refuses, including on edge runtimes with no `NODE_ENV`. If you mount `responseCache()` / `idempotency()` ahead of `tenancy()`, reorder: that misorder now also refuses with no environment signal, not only in production.

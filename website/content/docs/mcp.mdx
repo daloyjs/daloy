@@ -29,7 +29,7 @@ sitemap:
 
 # DaloyJS MCP server
 
-DaloyJS can host a dedicated [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) server for AI clients that need tools, resources, and prompts. The core helper implements MCP Streamable HTTP with JSON-RPC 2.0, so a company that already runs a DaloyJS REST API can run a second DaloyJS service at`/mcp` with a different auth policy and a smaller, agent-safe surface area.
+DaloyJS can host a dedicated [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) server for AI clients that need tools, resources, and prompts. The core helper implements MCP Streamable HTTP with JSON-RPC 2.0, so a company that already runs a DaloyJS REST API can run a second DaloyJS service at `/mcp` with a different auth policy and a smaller, agent-safe surface area.
 
 Keep the REST API and the MCP server separate when the callers, permissions, or rate limits differ. MCP tools are model-callable operations, so they deserve the same care as any production API route, plus tighter descriptions and schemas because the caller may be an AI client acting on a user's behalf.
 

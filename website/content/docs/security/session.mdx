@@ -16,7 +16,7 @@ keywords:
 
 <blockquote>Session data stays in the configured store. The browser receives a signed identifier, and rotating that identifier after login or a privilege change invalidates the previous session reference.</blockquote>
 
-DaloyJS ships a small, runtime-portable `session()` middleware: a signed`__Host-` cookie carries the session id, the payload lives in a pluggable `SessionStore` (in-memory by default, KV / Redis-shaped stores plug in directly), and per-request mutations are exposed on `ctx.state.session`. There are no adapter-specific code paths - the same middleware runs on Node, Bun, Deno, Cloudflare Workers, and Vercel because it only uses `WebCrypto` and standard `Set-Cookie` headers.
+DaloyJS ships a small, runtime-portable `session()` middleware: a signed `__Host-` cookie carries the session id, the payload lives in a pluggable `SessionStore` (in-memory by default, KV / Redis-shaped stores plug in directly), and per-request mutations are exposed on `ctx.state.session`. There are no adapter-specific code paths - the same middleware runs on Node, Bun, Deno, Cloudflare Workers, and Vercel because it only uses `WebCrypto` and standard `Set-Cookie` headers.
 
 <AuthRole role="client-rp">
 <p><code>session()</code> is for the server that sits between your frontend and your provider. It holds a session for a user who has{" "}<em>already</em> authenticated somewhere else. It is not a login system: it will not check a password, enrol a second factor, or tell you whether an account is locked. If you find yourself adding those, you have started writing an identity provider.</p>

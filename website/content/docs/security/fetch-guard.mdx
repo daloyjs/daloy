@@ -161,7 +161,7 @@ const partnerFetch = fetchGuard({ sensitiveHeaders: ["x-api-key", "x-partner-tok
 
 ### No TLS downgrade on redirect [#redirect-downgrade]
 
-A redirect from an `https:` URL to an `http:` one is refused with `protocol-downgrade` (since 1.16.0). A `307`/`308` would replay the request body — and every header not in the strip list above — in plaintext, and even a `301`/`302`/`303` sends the path and query unencrypted. An `http:` → `https:` upgrade is always followed. Pass `allowProtocolDowngrade: true` only for an upstream you know downgrades and that carries nothing confidential; the address and port checks still run on the plaintext hop.
+A redirect from an `https:` URL to an `http:` one is refused with `protocol-downgrade` (since 1.16.0). A `307`/`308` would replay the request body (and every header not in the strip list above) in plaintext, and even a `301`/`302`/`303` sends the path and query unencrypted. An `http:` → `https:` upgrade is always followed. Pass `allowProtocolDowngrade: true` only for an upstream you know downgrades and that carries nothing confidential; the address and port checks still run on the plaintext hop.
 
 ## Custom allowlists
 

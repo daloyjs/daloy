@@ -14,7 +14,7 @@ sitemap:
 
 DaloyJS uses a segment trie with a static-route fast path. After path safety checks, exact static routes resolve via a single `Map.get`. Dynamic lookups prefer literal segments, then parameters, then wildcards. A lookup without backtracking is linear in path length; overlapping routes can require visiting additional trie branches.
 
-Only complete routes count as matches. For example, registering` /users/me/details/:field` does not prevent` /users/:id` from matching `/users/me`. Within the dynamic trie, a complete higher-priority path wins even when it has no handler for the requested method. An exact static route wins for its registered methods; other methods may still match the dynamic trie.
+Only complete routes count as matches. For example, registering `/users/me/details/:field` does not prevent `/users/:id` from matching `/users/me`. Within the dynamic trie, a complete higher-priority path wins even when it has no handler for the requested method. An exact static route wins for its registered methods; other methods may still match the dynamic trie.
 
 ## Progressive shorthands
 
@@ -179,7 +179,7 @@ app.get(
 
 Path values are decoded before validation. If you omit a `request.params` schema, `ctx.params` is inferred from the path as raw strings. Conflicting parameter names at the same trie position, such as `/a/:x` and `/a/:y`, throw at registration.
 
-Capture names must be nonempty and unique within a route. The names` __proto__`, `constructor`, and` prototype` are rejected to keep parameter objects safe for downstream use. A rejected registration does not reserve its` operationId`.
+Capture names must be nonempty and unique within a route. The names `__proto__`, `constructor`, and `prototype` are rejected to keep parameter objects safe for downstream use. A rejected registration does not reserve its `operationId`.
 
 ### Wildcard captures
 
@@ -346,7 +346,7 @@ app.get(
 
 If a path is registered for one method but called with another, the router returns **405** with a correct `Allow` header, never a misleading 404. Routes marked `internal: true` are filtered from public 405 and `Allow` responses so hidden admin or cron endpoints do not leak through method probing.
 
-Method discovery includes both an exact static route and the selected dynamic route. With `GET /users/me` and` POST /users/:id`, the path `/users/me` advertises both registered methods. The header lists explicit registrations; synthesized HEAD and OPTIONS handling does not add entries.
+Method discovery includes both an exact static route and the selected dynamic route. With `GET /users/me` and `POST /users/:id`, the path `/users/me` advertises both registered methods. The header lists explicit registrations; synthesized HEAD and OPTIONS handling does not add entries.
 
 ## Performance
 
