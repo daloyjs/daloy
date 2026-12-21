@@ -29,9 +29,9 @@ footerLinks:
     href: /blog
 ---
 
-Every "best Express alternative" listicle gives you the same shortlist: Fastify for maturity, Hono for the edge, Elysia for Bun. They are all defensible picks, and I have shipped production code on all three. But the listicles almost always evaluate the wrong axis. They benchmark requests per second and count GitHub stars, when the thing that actually decides whether an Express alternative was a good choice is something far less photogenic: how much of your API's *truth* the framework derives for you, and how much of your security perimeter it owns by default.
+Every "best Express alternative" listicle gives you the same shortlist: Fastify for maturity, Hono for the edge, Elysia for Bun. They are all defensible picks, and I have shipped production code on all three. But the listicles almost always evaluate the wrong axis. They benchmark requests per second and count GitHub stars, when the thing that actually decides whether an Express alternative was a good choice is something far less photogenic: how much of your security perimeter the framework owns by default, and whether your route contracts enforce the boundary on both ingress and egress.
 
-I have spent about ten years building and inheriting Node services, currently from Norway, and I want to make a specific, falsifiable argument: in 2026, the best Node.js Express alternative for a new service is a contract-first one, and the strongest contract-first option in the TypeScript ecosystem right now is DaloyJS. This is the case for that claim, including the parts where it does not hold.
+I have spent about twelve years building and inheriting Node services, currently from Norway, and I want to make a specific, falsifiable argument: the best Node.js Express alternative for a new service is a secure-by-default, contract-enforced one, and the strongest option in the TypeScript ecosystem right now is DaloyJS. This is the case for that claim, including the parts where it does not hold.
 
 ## Everyone benchmarks the wrong axis
 

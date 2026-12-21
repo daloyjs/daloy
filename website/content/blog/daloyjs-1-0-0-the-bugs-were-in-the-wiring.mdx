@@ -49,7 +49,7 @@ app.use(geoBlock({ deny: ["XX"] }));          // used to enforce in beforeHandle
 // The gate never ran. Nothing in the response says a gate was skipped.
 ```
 
-A denied country got a 200 with the cached body. So did a deny-listed address, a blocked user agent, and a client that was actively banned. The only trace was an `x-cache: HIT`header that looks completely normal, because it is completely normal.
+A denied country got a 200 with the cached body. So did a deny-listed address, a blocked user agent, and a client that was actively banned. The only trace was an `x-cache: HIT` header that looks completely normal, because it is completely normal.
 
 The part I am not proud of: my own response-cache quick start mounts the cache first. Anybody following the docs built the vulnerable order. There was already a boot guard for a cache mounted ahead of `tenancy()`, so I had recognised this exact class of mistake before and fixed one instance of it without asking what else shared the shape.
 

@@ -311,7 +311,7 @@ Third, and this is the one that bit me the first time: the nonce is appended *on
 
 ## Why the nonce now lands on four directives, not two
 
-In older CSP guides you'll see "just add the nonce to `script-src` and `style-src`". That was true in CSP 2. In CSP 3, the browser also consults `script-src-elem` and `style-src-elem` specifically for *element-based* loads, `<script src=...>` and `<link rel="stylesheet">`: and falls back to the older directives if they aren't present. The wrinkle is that if you declare both pairs and only nonce the non-`-elem` ones, the browser uses the more specific directive and ignores the nonce.
+In older CSP guides you'll see "just add the nonce to `script-src` and `style-src`". That was true in CSP 2. In CSP 3, the browser also consults `script-src-elem` and `style-src-elem` specifically for *element-based* loads, `<script src=...>` and `<link rel="stylesheet">`, and falls back to the older directives if they aren't present. The catch is that if you declare both pairs and only nonce the non-`-elem` ones, the browser uses the more specific directive and ignores the nonce.
 
 So we append to all four. The result, viewed in DevTools, looks like this:
 

@@ -325,7 +325,7 @@ Not every internal endpoint deserves a full OAuth pipeline. Some of them just ne
 <CodeBlock language="ts" code={BASIC_AUTH} />
 </EditorFrame>
 
-The order of operations and the comparison function both matter. Run both comparisons and use `timingSafeEqual`. A plain`===` comparison leaks timing information and is a bad habit to carry into more exposed credential checks.
+The order of operations and the comparison function both matter. Run both comparisons and use `timingSafeEqual`. A plain `===` comparison leaks timing information and is a bad habit to carry into more exposed credential checks.
 
 ### session(), signed cookies, key rotation, GDPR-friendly defaults
 

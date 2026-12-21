@@ -93,7 +93,7 @@ app.route({
 serve(app, { port: 3000 });
 ```
 
-That complete API already has a hard body-size cap so a 4GB upload cannot eat your memory, a request timeout so a slow-loris client cannot hold your handlers hostage, a JSON parser that strips `__proto__` and `constructor` so prototype pollution does not happen, a router that rejects `..` path segments before it walks anything, header sanitizers that reject CRLF and NUL so nobody can smuggle a response split through your logs, and RFC 9457 problem+json errors that redact their `detail` field in production so your 500 does not hand a stranger a stack trace.
+That complete API already has a hard body-size cap so a 4GB upload cannot eat your memory, a request timeout so a slow-loris client cannot hold your handlers hostage, and a JSON parser that strips `__proto__` and `constructor` so prototype pollution does not happen. On top of that, the router rejects `..` path segments before it walks anything, header sanitizers reject CRLF and NUL so nobody can smuggle a response split through your logs, and RFC 9457 problem+json errors redact their `detail` field in production so your 500 does not hand a stranger a stack trace.
 
 The validator is Zod 4 here, but DaloyJS speaks Standard Schema, so Valibot, ArkType, and TypeBox all work too. No lock-in. If your team already has opinions about schema libraries, bring them.
 
